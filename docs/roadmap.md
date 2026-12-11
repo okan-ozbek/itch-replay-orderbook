@@ -1,0 +1,33 @@
+# Build roadmap
+
+## 1. Replay one fixture through the map book
+
+Set up a C++23 CMake project with a replay CLI and Catch2 tests registered with CTest. Add a BinaryFILE reader, decode the stock-directory, add-order, and execution records used by the fixture, and replay them through a `std::map` of price levels on each side.
+
+**Done when** the CLI prints the final quote from [the worked example](replay-basics.md) and a test checks both sides of that quote.
+
+## 2. Complete the reference replay
+
+Add the remaining displayed-order updates, including attributed adds, executions with a reported price, cancels, deletes, and replaces. Test partial fills, removal of an empty price level, replacement of an order ID, and truncated input. Stream a public Nasdaq capture from the start and record message counts and book snapshots during the session.
+
+**Done when** the map book passes hand-checked fixtures and produces repeatable results on a documented capture. Record the capture filename and checksum so someone else can use the same input. [Nasdaq sample archive](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/)
+
+## 3. Add two alternatives behind the same book interface
+
+| Implementation | Price-level storage | Question to test |
+| --- | --- | --- |
+| `map` | `std::map` on each side | What does the straightforward baseline cost? |
+| `sorted-vector` | A sorted vector of active price levels on each side | Does contiguous storage make up for shifting elements when levels appear or disappear? |
+| `price-ladder` | Direct indexing over a bounded price range, an occupancy bitmap, and an ordered fallback outside that range | When does direct indexing pay for the memory it uses? |
+
+Share the order-ID index, decoded events, and output format. Compare each alternative with the map after every event on small test traces and at checkpoints on real data.
+
+**Done when** all three agree on displayed orders, price-level quantities, and best bid and ask.
+
+## 4. Measure and document the trade-offs
+
+Use a separate Google Benchmark target. Measure decoding alone, book updates on the same predecoded events, and in-memory replay from framed bytes to book updates. Give every book the same starting state and input. Keep disk reads and snapshot output outside these timings.
+
+Use repeated Release runs on the same machine. Compare real session windows and synthetic workloads with dense and sparse price levels. Report median messages per second, variation between runs, and peak memory per implementation. Save the raw results and record the benchmark commands, capture, CPU, and compiler.
+
+**Done when** someone can clone the repository, run the tests and fixture demo, and reproduce the three-way comparison.
