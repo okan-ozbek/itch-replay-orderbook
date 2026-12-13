@@ -6,8 +6,8 @@
 #define ITCH_REPLAY_ORDERBOOK_ORDERBOOK_H
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <map>
 #include <optional>
 #include <stdexcept>
@@ -49,32 +49,8 @@ class Orderbook
 public:
     void add(const Order& order)
     {
-        const auto add_at_level = [&](auto& levels) {
-            const auto [level, created_level]{ levels.try_emplace(order.price) };
-            auto& orders{ level->second };
-            const auto previous_size{ orders.size() };
-
-            try {
-                orders.push_back(order);
-                m_table.insert_or_assign(order.id, order);
-            } catch (...) {
-                if (orders.size() > previous_size) {
-                    orders.pop_back();
-                }
-                if (created_level) {
-                    levels.erase(level);
-                }
-                throw;
-            }
-        };
-
-        switch (order.side) {
-        case Side::BID:
-            add_at_level(m_bids);
-            break;
-        case Side::ASK:
-            add_at_level(m_asks);
-            break;
+        if (auto* levels{ levels_for(order.side) }) {
+            add_at_level(*levels, order);
         }
     }
 
@@ -120,36 +96,14 @@ public:
         }
     }
 
-    std::optional<std::pair<Quantity, Price>> best(const Side side)
+    std::optional<std::pair<Price, Quantity>> best(const Side side)
     {
-        auto total{
-            [&](const auto& orders) {
-                auto count{ 0uz };
-                for (const auto& order : orders) {
-                    count += order.quantity;
-                }
-
-                return count;
-            }
-        };
-
-        if (
-            (side == Side::BID && m_bids.empty()) ||
-            (side == Side::ASK && m_asks.empty())
-        ) {
-            return std::nullopt;
+        if (side == Side::BID && !m_bids.empty()) {
+            return quote_at(*m_bids.rbegin());
         }
 
-        if (side == Side::BID) {
-            const auto& [price, orders]{ *m_bids.begin() };
-
-            return std::make_pair(price, total(orders));
-        }
-
-        if (side == Side::ASK) {
-            const auto& [price, orders]{ *m_asks.begin() };
-
-            return std::make_pair(price, total(orders));
+        if (side == Side::ASK && !m_asks.empty()) {
+            return quote_at(*m_asks.begin());
         }
 
         return std::nullopt;
@@ -157,86 +111,113 @@ public:
 
     Orders find(const Price price)
     {
-        if (const auto bid_it{ m_bids.find(price) }; bid_it != m_bids.end()) {
-            const auto& [bid_price, orders]{ *bid_it };
-
-            return orders;
+        if (const auto bid{ m_bids.find(price) }; bid != m_bids.end()) {
+            return bid->second;
         }
 
-        if (const auto ask_it{ m_asks.find(price) }; ask_it != m_asks.end()) {
-            const auto& [ask_price , orders]{ *ask_it };
-
-
-            return orders;
+        if (const auto ask{ m_asks.find(price) }; ask != m_asks.end()) {
+            return ask->second;
         }
 
         return {};
     }
 
 private:
+    using PriceLevels = std::map<Price, Orders>;
+    using OrderIndex = std::unordered_map<OrderReference, Order>;
+
+    PriceLevels* levels_for(const Side side)
+    {
+        switch (side) {
+        case Side::BID:
+            return &m_bids;
+        case Side::ASK:
+            return &m_asks;
+        }
+
+        return nullptr;
+    }
+
+    static std::pair<Price, Quantity> quote_at(const PriceLevels::value_type& level)
+    {
+        const auto& [price, orders]{ level };
+        std::size_t total{};
+        for (const auto& order : orders) {
+            total += order.quantity;
+        }
+        return { price, static_cast<Quantity>(total) };
+    }
+
+    void add_at_level(PriceLevels& levels, const Order& order)
+    {
+        const auto [level, created_level]{ levels.try_emplace(order.price) };
+        auto& orders{ level->second };
+        const auto previous_size{ orders.size() };
+
+        try {
+            orders.push_back(order);
+            m_table.insert_or_assign(order.id, order);
+        } catch (...) {
+            if (orders.size() > previous_size) {
+                orders.pop_back();
+            }
+            if (created_level) {
+                levels.erase(level);
+            }
+            throw;
+        }
+    }
+
     void reduce_quantity(const OrderReference id, const std::optional<Quantity> requested_quantity)
     {
         const auto indexed_order{ m_table.find(id) };
-
         if (indexed_order == m_table.end()) {
             return;
         }
 
-        auto& order{ indexed_order->second };
-        const auto quantity{ requested_quantity.value_or(order.quantity) };
-
-        const auto reduce_at_level{
-            [&](auto& levels) {
-                const auto level{ levels.find(order.price) };
-                if (level == levels.end()) {
-                    throw std::logic_error{ "Indexed order has no price level" };
-                }
-
-                auto& orders{ level->second };
-                if (orders.empty()) {
-                    throw std::logic_error{ "Price level is empty" };
-                }
-
-                const auto resting_order = std::find_if(
-                    orders.begin(),
-                    orders.end(),
-                    [id](const Order& candidate) { return candidate.id == id; }
-                );
-
-                if (resting_order == orders.end()) {
-                    throw std::logic_error{ "Indexed order is missing from its price level" };
-                }
-
-                order.fill(quantity);
-                resting_order->quantity = order.quantity;
-
-                if (!order.is_filled()) {
-                    return;
-                }
-
-                orders.erase(resting_order);
-
-                if (orders.empty()) {
-                    levels.erase(level);
-                }
-
-                m_table.erase(indexed_order);
-            }
-        };
-
-        switch (order.side) {
-        case Side::BID:
-            reduce_at_level(m_bids);
-            break;
-        case Side::ASK:
-            reduce_at_level(m_asks);
-            break;
+        const auto& order{ indexed_order->second };
+        if (auto* levels{ levels_for(order.side) }) {
+            reduce_at_level(*levels, indexed_order, requested_quantity.value_or(order.quantity));
         }
     }
 
-    std::map<Price, Orders, std::greater<>> m_bids{};
-    std::map<Price, Orders, std::less<>> m_asks{};
-    std::unordered_map<OrderReference, Order> m_table{};
+    void reduce_at_level(PriceLevels& levels, const OrderIndex::iterator indexed_order, const Quantity quantity)
+    {
+        auto& order{ indexed_order->second };
+        const auto level{ levels.find(order.price) };
+        if (level == levels.end()) {
+            throw std::logic_error{ "Indexed order has no price level" };
+        }
+
+        auto& orders{ level->second };
+        if (orders.empty()) {
+            throw std::logic_error{ "Price level is empty" };
+        }
+
+        const auto resting_order = std::find_if(
+            orders.begin(),
+            orders.end(),
+            [id = indexed_order->first](const Order& candidate) { return candidate.id == id; }
+        );
+        if (resting_order == orders.end()) {
+            throw std::logic_error{ "Indexed order is missing from its price level" };
+        }
+
+        order.fill(quantity);
+        resting_order->quantity = order.quantity;
+
+        if (order.is_filled()) {
+            orders.erase(resting_order);
+            if (orders.empty()) {
+                levels.erase(level);
+            }
+            m_table.erase(indexed_order);
+        }
+    }
+
+    PriceLevels m_bids{};
+    PriceLevels m_asks{};
+    OrderIndex m_table{};
 };
 
 #endif //ITCH_REPLAY_ORDERBOOK_ORDERBOOK_H
