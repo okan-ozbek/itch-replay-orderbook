@@ -63,63 +63,12 @@ public:
 
     void execute(const OrderReference id, const Quantity quantity)
     {
-        const auto indexed_order{ m_table.find(id) };
+        reduce_quantity(id, quantity);
+    }
 
-        if (indexed_order == m_table.end()) {
-            return;
-        }
-
-        auto& order{ indexed_order->second };
-
-        const auto apply_fill{
-            [&](auto& levels) {
-                auto& [level, orders]{
-                    *std::find_if(
-                        levels.begin(),
-                        levels.end(),
-                        [price = order.price](const auto& current) { return current.first == price; }
-                    )
-                };
-
-                if (orders.empty()) {
-                    throw std::logic_error{ "Price level is empty" };
-                }
-
-                const auto resting_order = std::find_if(
-                    orders.begin(),
-                    orders.end(),
-                    [id](const Order& candidate) { return candidate.id == id; }
-                );
-
-                if (resting_order == orders.end()) {
-                    throw std::logic_error{ "Indexed order is missing from its price level" };
-                }
-
-                order.fill(quantity);
-                resting_order->quantity = order.quantity;
-
-                if (!order.is_filled()) {
-                    return;
-                }
-
-                orders.erase(resting_order);
-
-                if (orders.empty()) {
-                    levels.erase(level);
-                }
-
-                m_table.erase(indexed_order);
-            }
-        };
-
-        switch (order.side) {
-        case Side::BID:
-            apply_fill(m_bids);
-            break;
-        case Side::ASK:
-            apply_fill(m_asks);
-            break;
-        }
+    void cancel(const OrderReference id, const Quantity quantity)
+    {
+        reduce_quantity(id, quantity);
     }
 
     std::optional<std::pair<Quantity, Price>> best(const Side side)
@@ -176,6 +125,65 @@ public:
     }
 
 private:
+    void reduce_quantity(const OrderReference id, const Quantity quantity)
+    {
+        const auto indexed_order{ m_table.find(id) };
+
+        if (indexed_order == m_table.end()) {
+            return;
+        }
+
+        auto& order{ indexed_order->second };
+
+        const auto reduce_at_level{
+            [&](auto& levels) {
+                const auto level{ levels.find(order.price) };
+                if (level == levels.end()) {
+                    throw std::logic_error{ "Indexed order has no price level" };
+                }
+
+                auto& orders{ level->second };
+                if (orders.empty()) {
+                    throw std::logic_error{ "Price level is empty" };
+                }
+
+                const auto resting_order = std::find_if(
+                    orders.begin(),
+                    orders.end(),
+                    [id](const Order& candidate) { return candidate.id == id; }
+                );
+
+                if (resting_order == orders.end()) {
+                    throw std::logic_error{ "Indexed order is missing from its price level" };
+                }
+
+                order.fill(quantity);
+                resting_order->quantity = order.quantity;
+
+                if (!order.is_filled()) {
+                    return;
+                }
+
+                orders.erase(resting_order);
+
+                if (orders.empty()) {
+                    levels.erase(level);
+                }
+
+                m_table.erase(indexed_order);
+            }
+        };
+
+        switch (order.side) {
+        case Side::BID:
+            reduce_at_level(m_bids);
+            break;
+        case Side::ASK:
+            reduce_at_level(m_asks);
+            break;
+        }
+    }
+
     std::map<Price, Orders, std::greater<>> m_bids{};
     std::map<Price, Orders, std::less<>> m_asks{};
     std::unordered_map<OrderReference, Order> m_table{};

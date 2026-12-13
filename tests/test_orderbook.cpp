@@ -2,6 +2,8 @@
 // Created by Okan Özbek on 11/12/2026.
 //
 
+#include <stdexcept>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include "../include/orderbook.h"
@@ -121,4 +123,28 @@ TEST_CASE("Orderbook::execute() should remove orders when filled", "[Orderbook]"
         REQUIRE(value->first == 999900);
         REQUIRE(value->second == 75);
     }
+}
+
+TEST_CASE("Orderbook::cancel() reduces resting quantity and removes empty price levels", "[Orderbook]")
+{
+    Orderbook book{};
+    book.add({ 100, 100, 999900, Side::BID });
+    book.add({ 101, 40, 999800, Side::BID });
+
+    book.execute(100, 30);
+    book.cancel(100, 20);
+
+    const auto partial_bid{ book.best(Side::BID) };
+    REQUIRE(partial_bid.has_value());
+    CHECK(partial_bid->first == 999900);
+    CHECK(partial_bid->second == 50);
+
+    REQUIRE_THROWS_AS(book.cancel(100, 51), std::runtime_error);
+    book.cancel(100, 50);
+
+    const auto next_bid{ book.best(Side::BID) };
+    REQUIRE(next_bid.has_value());
+    CHECK(next_bid->first == 999800);
+    CHECK(next_bid->second == 40);
+    CHECK(book.find(999900).empty());
 }

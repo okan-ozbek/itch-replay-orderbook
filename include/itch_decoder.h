@@ -21,9 +21,7 @@ namespace itch::detail {
 
 inline void validate_add_order(const ByteBuffer payload)
 {
-    constexpr std::size_t add_order_size{ 36 };
-
-    if (payload.size() != add_order_size) {
+    if (constexpr std::size_t add_order_size{ 36 }; payload.size() != add_order_size) {
         throw std::runtime_error{ "Invalid ITCH Add Order payload size" };
     }
 
@@ -34,14 +32,23 @@ inline void validate_add_order(const ByteBuffer payload)
 
 inline void validate_execute_order(const ByteBuffer payload)
 {
-    constexpr std::size_t execute_order_size{ 31 };
-
-    if (payload.size() != execute_order_size) {
+    if (constexpr std::size_t execute_order_size{ 31 }; payload.size() != execute_order_size) {
         throw std::runtime_error{ "Invalid ITCH Execute Order payload size" };
     }
 
     if (payload.front() != execute_order_type) {
         throw std::runtime_error{ "Expected an ITCH Execute Order (E) message" };
+    }
+}
+
+inline void validate_cancel_order(const ByteBuffer payload)
+{
+    if (constexpr std::size_t cancel_order_size{ 23 }; payload.size() != cancel_order_size) {
+        throw std::runtime_error{ "Invalid ITCH Cancel Order payload size" };
+    }
+
+    if (payload.front() != std::byte{ 0xA }) {
+        throw std::runtime_error{ "Expected an ITCH Cancel Order (F) message" };
     }
 }
 
@@ -86,13 +93,12 @@ inline ShareQuantity decode_add_order_shares(const ByteBuffer payload)
 
 inline Side decode_add_order_side(const ByteBuffer payload)
 {
-    constexpr std::size_t side_offset{ 19 };
     constexpr std::byte buy_indicator{ 0x42 };  // ASCII 'B'
     constexpr std::byte sell_indicator{ 0x53 }; // ASCII 'S'
 
     itch::detail::validate_add_order(payload);
 
-    switch (payload[side_offset]) {
+    switch (constexpr std::size_t side_offset{ 19 }; payload[side_offset]) {
     case buy_indicator:
         return Side::BID;
     case sell_indicator:
@@ -131,6 +137,30 @@ inline ShareQuantity decode_execute_order_shares(const ByteBuffer payload)
     constexpr std::size_t shares_size{ 4 };
 
     itch::detail::validate_execute_order(payload);
+
+    const auto shares_bytes{ payload.subspan(shares_offset, shares_size) };
+
+    return static_cast<ShareQuantity>(itch::detail::read_big_endian(shares_bytes));
+}
+
+inline OrderReference decode_cancel_order_reference(const ByteBuffer payload)
+{
+    constexpr std::size_t order_reference_offset{ 11 };
+    constexpr std::size_t order_reference_size{ 8 };
+
+    itch::detail::validate_cancel_order(payload);
+
+    const auto reference_bytes{ payload.subspan(order_reference_offset, order_reference_size) };
+
+    return itch::detail::read_big_endian(reference_bytes);
+}
+
+inline ShareQuantity decode_cancel_order_shares(const ByteBuffer payload)
+{
+    constexpr std::size_t shares_offset{ 19 };
+    constexpr std::size_t shares_size{ 4 };
+
+    itch::detail::validate_cancel_order(payload);
 
     const auto shares_bytes{ payload.subspan(shares_offset, shares_size) };
 
