@@ -30,3 +30,6 @@
 *.exe
 *.out
 *.app
+
+# Local historical ITCH captures and extracted data
+/data/itch/

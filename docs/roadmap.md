@@ -12,6 +12,10 @@ Add the remaining displayed-order updates, including attributed adds, executions
 
 **Done when** the map book passes hand-checked fixtures and produces repeatable results on a documented capture. Record the capture filename and checksum so someone else can use the same input. [Nasdaq sample archive](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/)
 
+Store the December 30, 2019 capture at `data/itch/12302019.NASDAQ_ITCH50.gz` (3,524,013,057 bytes). Git ignores `data/itch/`, which holds the archive and any extracted copy. The small Catch2 fixtures live in `tests/fixtures/`. [Download the Nasdaq capture](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/12302019.NASDAQ_ITCH50.gz)
+
+The archive passed gzip integrity validation. The SHA-256 computed from the downloaded archive is `ef03df46a27e6bda4dead017f84c2e3979df7211f02c7868b51d53fceb99c689`. Nasdaq's published MD5 link returned HTTP 404.
+
 ## 3. Add two alternatives behind the same book interface
 
 | Implementation | Price-level storage | Question to test |
