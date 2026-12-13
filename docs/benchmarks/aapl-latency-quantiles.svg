@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="430" viewBox="0 0 900 430" role="img" aria-labelledby="title description">
+<title id="title">Order-update latency percentiles</title>
+<desc id="description">Grouped bars compare the minimum, p50, p95, p99 and maximum on a logarithmic nanosecond scale.</desc>
+<rect width="100%" height="100%" rx="8" fill="#ffffff"/>
+<g font-family="Arial, system-ui, sans-serif" fill="#172337">
+<text x="34.00" y="39.00" font-size="24" text-anchor="start" font-weight="700">Order-update latency percentiles</text>
+<path d="M 34 69 h 19" stroke="#8DA5DF" stroke-width="4"/>
+<text x="61.00" y="74.00" font-size="13" text-anchor="start" font-weight="400">Map</text>
+<path d="M 190 69 h 19" stroke="#E2A383" stroke-width="4"/>
+<text x="217.00" y="74.00" font-size="13" text-anchor="start" font-weight="400">Sorted vector</text>
+<path d="M 362 69 h 19" stroke="#B195D4" stroke-width="4"/>
+<text x="389.00" y="74.00" font-size="13" text-anchor="start" font-weight="400">Price ladder</text>
+<path d="M 529 69 h 19" stroke="#6EB59F" stroke-width="4"/>
+<text x="556.00" y="74.00" font-size="13" text-anchor="start" font-weight="400">Indexed ladder</text>
+<text x="85.00" y="106.00" font-size="13" text-anchor="start" font-weight="400">Latency (ns, log scale)</text>
+<path d="M 85 362.00 H 866" stroke="#dde4ec"/>
+<text x="76.00" y="366.00" font-size="12" text-anchor="end" font-weight="400">1</text>
+<path d="M 85 312.88 H 866" stroke="#dde4ec"/>
+<text x="76.00" y="316.88" font-size="12" text-anchor="end" font-weight="400">10</text>
+<path d="M 85 263.75 H 866" stroke="#dde4ec"/>
+<text x="76.00" y="267.75" font-size="12" text-anchor="end" font-weight="400">100</text>
+<path d="M 85 214.63 H 866" stroke="#dde4ec"/>
+<text x="76.00" y="218.63" font-size="12" text-anchor="end" font-weight="400">1,000</text>
+<path d="M 85 165.51 H 866" stroke="#dde4ec"/>
+<text x="76.00" y="169.51" font-size="12" text-anchor="end" font-weight="400">10,000</text>
+<path d="M 85 116.39 H 866" stroke="#dde4ec"/>
+<text x="76.00" y="120.39" font-size="12" text-anchor="end" font-weight="400">100,000</text>
+<path d="M 85 115 V 362 H 866" fill="none" stroke="#a5b1bf"/>
+<text x="163.10" y="389.00" font-size="14" text-anchor="middle" font-weight="650">Min</text>
+<rect x="106.60" y="289.44" width="23" height="72.56" fill="#8DA5DF"/>
+<text x="118.10" y="282.44" font-size="10" text-anchor="middle" font-weight="400">30</text>
+<rect x="136.60" y="298.09" width="23" height="63.91" fill="#E2A383"/>
+<text x="148.10" y="291.09" font-size="10" text-anchor="middle" font-weight="400">20</text>
+<rect x="166.60" y="298.09" width="23" height="63.91" fill="#B195D4"/>
+<text x="178.10" y="291.09" font-size="10" text-anchor="middle" font-weight="400">20</text>
+<rect x="196.60" y="298.09" width="23" height="63.91" fill="#6EB59F"/>
+<text x="208.10" y="291.09" font-size="10" text-anchor="middle" font-weight="400">20</text>
+<text x="319.30" y="389.00" font-size="14" text-anchor="middle" font-weight="650">p50</text>
+<rect x="262.80" y="263.75" width="23" height="98.25" fill="#8DA5DF"/>
+<text x="274.30" y="256.75" font-size="10" text-anchor="middle" font-weight="400">100</text>
+<rect x="292.80" y="263.75" width="23" height="98.25" fill="#E2A383"/>
+<text x="304.30" y="256.75" font-size="10" text-anchor="middle" font-weight="400">100</text>
+<rect x="322.80" y="271.36" width="23" height="90.64" fill="#B195D4"/>
+<text x="334.30" y="264.36" font-size="10" text-anchor="middle" font-weight="400">70</text>
+<rect x="352.80" y="278.54" width="23" height="83.46" fill="#6EB59F"/>
+<text x="364.30" y="271.54" font-size="10" text-anchor="middle" font-weight="400">50</text>
+<text x="475.50" y="389.00" font-size="14" text-anchor="middle" font-weight="650">p95</text>
+<rect x="419.00" y="248.97" width="23" height="113.03" fill="#8DA5DF"/>
+<text x="430.50" y="241.97" font-size="10" text-anchor="middle" font-weight="400">200</text>
+<rect x="449.00" y="212.99" width="23" height="149.01" fill="#E2A383"/>
+<text x="460.50" y="205.99" font-size="10" text-anchor="middle" font-weight="400">1,080</text>
+<rect x="479.00" y="256.58" width="23" height="105.42" fill="#B195D4"/>
+<text x="490.50" y="249.58" font-size="10" text-anchor="middle" font-weight="400">140</text>
+<rect x="509.00" y="268.51" width="23" height="93.49" fill="#6EB59F"/>
+<text x="520.50" y="261.51" font-size="10" text-anchor="middle" font-weight="400">80</text>
+<text x="631.70" y="389.00" font-size="14" text-anchor="middle" font-weight="650">p99</text>
+<rect x="575.20" y="242.56" width="23" height="119.44" fill="#8DA5DF"/>
+<text x="586.70" y="235.56" font-size="10" text-anchor="middle" font-weight="400">270</text>
+<rect x="605.20" y="204.08" width="23" height="157.92" fill="#E2A383"/>
+<text x="616.70" y="197.08" font-size="10" text-anchor="middle" font-weight="400">1,640</text>
+<rect x="635.20" y="251.21" width="23" height="110.79" fill="#B195D4"/>
+<text x="646.70" y="244.21" font-size="10" text-anchor="middle" font-weight="400">180</text>
+<rect x="665.20" y="263.75" width="23" height="98.25" fill="#6EB59F"/>
+<text x="676.70" y="256.75" font-size="10" text-anchor="middle" font-weight="400">100</text>
+<text x="787.90" y="389.00" font-size="14" text-anchor="middle" font-weight="650">Max</text>
+<rect x="731.40" y="135.63" width="23" height="226.37" fill="#8DA5DF"/>
+<text x="742.90" y="128.63" font-size="10" text-anchor="middle" font-weight="400">40.6k</text>
+<rect x="761.40" y="131.08" width="23" height="230.92" fill="#E2A383"/>
+<text x="772.90" y="124.08" font-size="10" text-anchor="middle" font-weight="400">50.2k</text>
+<rect x="791.40" y="136.99" width="23" height="225.01" fill="#B195D4"/>
+<text x="802.90" y="129.99" font-size="10" text-anchor="middle" font-weight="400">38.1k</text>
+<rect x="821.40" y="123.84" width="23" height="238.16" fill="#6EB59F"/>
+<text x="832.90" y="116.84" font-size="10" text-anchor="middle" font-weight="400">70.5k</text>
+</g>
+</svg>

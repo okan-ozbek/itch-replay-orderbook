@@ -54,4 +54,12 @@ IF(ITCH_BUILD_BENCHMARKS)
 
     TARGET_COMPILE_FEATURES(itch_replay_bench PRIVATE cxx_std_23)
     TARGET_LINK_LIBRARIES(itch_replay_bench PRIVATE benchmark::benchmark Threads::Threads)
+
+    ADD_EXECUTABLE(
+        itch_replay_latency
+        benchmarks/book_latency.cpp
+    )
+
+    TARGET_COMPILE_FEATURES(itch_replay_latency PRIVATE cxx_std_23)
+    TARGET_LINK_LIBRARIES(itch_replay_latency PRIVATE benchmark::benchmark Threads::Threads)
 ENDIF()
