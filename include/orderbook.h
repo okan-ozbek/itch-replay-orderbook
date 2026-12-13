@@ -71,6 +71,11 @@ public:
         reduce_quantity(id, quantity);
     }
 
+    void remove(const OrderReference id)
+    {
+        reduce_quantity(id, std::nullopt);
+    }
+
     std::optional<std::pair<Quantity, Price>> best(const Side side)
     {
         auto total{
@@ -125,7 +130,7 @@ public:
     }
 
 private:
-    void reduce_quantity(const OrderReference id, const Quantity quantity)
+    void reduce_quantity(const OrderReference id, const std::optional<Quantity> requested_quantity)
     {
         const auto indexed_order{ m_table.find(id) };
 
@@ -134,6 +139,7 @@ private:
         }
 
         auto& order{ indexed_order->second };
+        const auto quantity{ requested_quantity.value_or(order.quantity) };
 
         const auto reduce_at_level{
             [&](auto& levels) {

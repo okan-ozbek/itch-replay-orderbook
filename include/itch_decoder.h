@@ -13,6 +13,7 @@ using ShareQuantity = std::uint32_t;
 namespace itch {
 
 inline constexpr std::byte add_order_type{ 0x41 };
+inline constexpr std::byte delete_order_type{ 0x44 };
 inline constexpr std::byte execute_order_type{ 0x45 };
 inline constexpr std::byte cancel_order_type{ 0x58 };
 
@@ -28,6 +29,17 @@ inline void validate_add_order(const ByteBuffer payload)
 
     if (payload.front() != add_order_type) {
         throw std::runtime_error{ "Expected an ITCH Add Order (A) message" };
+    }
+}
+
+inline void validate_delete_order(const ByteBuffer payload)
+{
+    if (constexpr std::size_t delete_order_size{ 19 }; payload.size() != delete_order_size) {
+        throw std::runtime_error{ "Invalid ITCH Delete Order payload size" };
+    }
+
+    if (payload.front() != delete_order_type) {
+        throw std::runtime_error{ "Expected an ITCH Delete Order (D) message" };
     }
 }
 
@@ -166,6 +178,18 @@ inline ShareQuantity decode_cancel_order_shares(const ByteBuffer payload)
     const auto shares_bytes{ payload.subspan(shares_offset, shares_size) };
 
     return static_cast<ShareQuantity>(itch::detail::read_big_endian(shares_bytes));
+}
+
+inline OrderReference decode_delete_order_reference(const ByteBuffer payload)
+{
+    constexpr std::size_t order_reference_offset{ 11 };
+    constexpr std::size_t order_reference_size{ 8 };
+
+    itch::detail::validate_cancel_order(payload);
+
+    const auto reference_bytes{ payload.subspan(order_reference_offset, order_reference_size) };
+
+    return itch::detail::read_big_endian(reference_bytes);
 }
 
 #endif // ITCH_REPLAY_ORDERBOOK_ITCH_DECODER_H

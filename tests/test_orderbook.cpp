@@ -148,3 +148,20 @@ TEST_CASE("Orderbook::cancel() reduces resting quantity and removes empty price 
     CHECK(next_bid->second == 40);
     CHECK(book.find(999900).empty());
 }
+
+TEST_CASE("Orderbook::remove() deletes the entire remaining order by reference", "[Orderbook]")
+{
+    Orderbook book{};
+    book.add({ 100, 100, 999900, Side::BID });
+    book.add({ 101, 40, 999800, Side::BID });
+    book.execute(100, 50);
+
+    book.remove(100);
+
+    const auto bid{ book.best(Side::BID) };
+    REQUIRE(bid.has_value());
+    CHECK(bid->first == 999800);
+    CHECK(bid->second == 40);
+    CHECK(book.find(999900).empty());
+    CHECK_NOTHROW(book.remove(100));
+}
