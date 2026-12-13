@@ -2,6 +2,8 @@ CMAKE_MINIMUM_REQUIRED(VERSION 3.10)
 
 PROJECT(itch_replay_orderbook LANGUAGES CXX)
 
+FIND_PACKAGE(Threads REQUIRED)
+
 ADD_EXECUTABLE(
     itch_replay
     app/main.cpp
@@ -9,6 +11,7 @@ ADD_EXECUTABLE(
 )
 
 TARGET_COMPILE_FEATURES(itch_replay PRIVATE cxx_std_23)
+TARGET_LINK_LIBRARIES(itch_replay PRIVATE Threads::Threads)
 
 INCLUDE(FetchContent)
 FETCHCONTENT_DECLARE(
@@ -25,7 +28,7 @@ ADD_EXECUTABLE(
     tests/test_itch_decoder.cpp
 )
 TARGET_COMPILE_FEATURES(itch_replay_tests PRIVATE cxx_std_23)
-TARGET_LINK_LIBRARIES(itch_replay_tests PRIVATE Catch2::Catch2WithMain)
+TARGET_LINK_LIBRARIES(itch_replay_tests PRIVATE Catch2::Catch2WithMain Threads::Threads)
 
 INCLUDE(CTest)
 INCLUDE("${catch2_SOURCE_DIR}/extras/Catch.cmake")
@@ -50,5 +53,5 @@ IF(ITCH_BUILD_BENCHMARKS)
     )
 
     TARGET_COMPILE_FEATURES(itch_replay_bench PRIVATE cxx_std_23)
-    TARGET_LINK_LIBRARIES(itch_replay_bench PRIVATE benchmark::benchmark)
+    TARGET_LINK_LIBRARIES(itch_replay_bench PRIVATE benchmark::benchmark Threads::Threads)
 ENDIF()

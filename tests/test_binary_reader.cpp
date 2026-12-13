@@ -17,7 +17,11 @@
 
 namespace {
 
-constexpr std::array stream_readers{ itch::FrameReader::PER_FRAME, itch::FrameReader::BLOCK };
+constexpr std::array stream_readers{
+    itch::FrameReader::PER_FRAME,
+    itch::FrameReader::BLOCK,
+    itch::FrameReader::READ_AHEAD
+};
 
 std::istringstream stream_from(const ByteBuffer bytes)
 {
@@ -149,7 +153,7 @@ TEST_CASE("Stream inspection distinguishes clean EOF from incomplete frames", "[
     }
 }
 
-TEST_CASE("The block reader preserves messages across block boundaries", "[BinaryReader]")
+TEST_CASE("Buffered readers preserve messages across block boundaries", "[BinaryReader]")
 {
     constexpr std::array bytes{
         std::byte{ 0 }, std::byte{ 1 }, std::byte{ 'A' },
@@ -166,14 +170,24 @@ TEST_CASE("The block reader preserves messages across block boundaries", "[Binar
 
     for (const std::size_t block_size : { 1, 2, 4, 5, 7, 12 }) {
         CAPTURE(block_size);
-        auto input{ stream_from(bytes) };
-        std::vector<std::vector<std::byte>> payloads;
+        for (const bool read_ahead : { false, true }) {
+            CAPTURE(read_ahead);
+            auto input{ stream_from(bytes) };
+            std::vector<std::vector<std::byte>> payloads;
 
-        itch::detail::for_each_block_frame(input, [&](const ByteBuffer payload) {
-            payloads.emplace_back(payload.begin(), payload.end());
-        }, block_size);
+            const auto collect = [&](const ByteBuffer payload) {
+                payloads.emplace_back(payload.begin(), payload.end());
+            };
 
-        CHECK(payloads == expected);
+            if (read_ahead) {
+                itch::detail::for_each_read_ahead_frame(input, collect, block_size);
+            }
+            else {
+                itch::detail::for_each_block_frame(input, collect, block_size);
+            }
+
+            CHECK(payloads == expected);
+        }
     }
 }
 
@@ -193,4 +207,18 @@ TEST_CASE("The block reader accepts the maximum frame across many reads", "[Bina
     }, block_size);
 
     CHECK(count == 1);
+}
+
+TEST_CASE("Read-ahead stops when the frame visitor throws", "[BinaryReader]")
+{
+    constexpr std::array bytes{
+        std::byte{ 0 }, std::byte{ 1 }, std::byte{ 'A' },
+        std::byte{ 0 }, std::byte{ 1 }, std::byte{ 'B' },
+        std::byte{ 0 }, std::byte{ 1 }, std::byte{ 'C' },
+        std::byte{ 0 }, std::byte{ 1 }, std::byte{ 'D' }
+    };
+    auto input{ stream_from(bytes) };
+
+    const auto fail = [](ByteBuffer) { throw std::runtime_error{ "Visitor stopped" }; };
+    CHECK_THROWS_WITH(itch::detail::for_each_read_ahead_frame(input, fail, 3), "Visitor stopped");
 }

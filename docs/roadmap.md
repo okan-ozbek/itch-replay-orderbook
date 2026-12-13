@@ -77,7 +77,9 @@ The benchmark decodes the chosen symbol's ITCH messages into order events once b
 
 ### Compare the frame readers
 
-The replay and inspection CLI default to the block reader. It reads 4 MiB at a time and carries an unfinished frame into the next block. Both readers stop delivering frames at a zero-length end marker. The block reader may read ahead within that block.
+The replay and inspection CLI default to the block reader. It reads 4 MiB at a time and carries an unfinished frame into the next block. All readers stop delivering frames at a zero-length end marker. The block reader may read beyond that marker within the same block.
+
+Use `--reader read-ahead` with a regular file to try two 4 MiB buffers. A reader thread fills one buffer while the replay thread parses and applies the other. The replay still delivers frames in file order. Symbol replays that print only the final quote skip the per-frame checkpoint check.
 
 Build `itch_replay` in Release mode and run the indexed ladder on the same extracted capture with each reader. For example, from PowerShell in the repository root:
 
@@ -86,6 +88,7 @@ $capture = '.\data\itch\12302019.NASDAQ_ITCH50'
 $replay = '.\cmake-build-debug\benchmark-release\itch_replay.exe'
 Measure-Command { & $replay $capture AAPL --book indexed-ladder --reader per-frame }
 Measure-Command { & $replay $capture AAPL --book indexed-ladder --reader block }
+Measure-Command { & $replay $capture AAPL --book indexed-ladder --reader read-ahead }
 ```
 
 Warm up both readers, alternate their run order, and compare median wall-clock times. Use `--at` on each replay to compare intraday quotes, or run `--inspect <itch-file> --reader block` and `--inspect <itch-file> --reader per-frame` to compare message counts.

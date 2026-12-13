@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <exception>
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <iostream>
@@ -84,7 +85,7 @@ ReplayOptions parse_replay_options(const int argc, char* argv[], const int first
 
         if (option == "--reader") {
             if (index + 1 == argc) {
-                throw std::runtime_error{ "--reader requires block or per-frame" };
+                throw std::runtime_error{ "--reader requires block, per-frame, or read-ahead" };
             }
 
             const std::string_view reader{ argv[index + 1] };
@@ -94,8 +95,11 @@ ReplayOptions parse_replay_options(const int argc, char* argv[], const int first
             else if (reader == "per-frame") {
                 options.reader = itch::FrameReader::PER_FRAME;
             }
+            else if (reader == "read-ahead") {
+                options.reader = itch::FrameReader::READ_AHEAD;
+            }
             else {
-                throw std::runtime_error{ std::format("Unknown reader '{}'. Use block or per-frame", reader) };
+                throw std::runtime_error{ std::format("Unknown reader '{}'. Use block, per-frame, or read-ahead", reader) };
             }
             continue;
         }
@@ -224,15 +228,19 @@ int main(const int argc, char* argv[])
 
     if (argc < (inspect_mode ? 3 : 2)) {
         std::cerr << "Usage: itch_replay <itch-file> [symbol [--book map|sorted-vector|price-ladder|indexed-ladder]"
-                     " [--at HH:MM[:SS]]...] [--reader block|per-frame]\n"
-                     "       itch_replay --inspect <itch-file> [--reader block|per-frame]\n";
+                     " [--at HH:MM[:SS]]...] [--reader block|per-frame|read-ahead]\n"
+                     "       itch_replay --inspect <itch-file> [--reader block|per-frame|read-ahead]\n";
         return EXIT_FAILURE;
     }
 
     try {
         const int first_option{ inspect_mode || symbol_replay ? 3 : 2 };
         auto [book, reader, checkpoint_times]{ parse_replay_options(argc, argv, first_option, symbol_replay) };
-        auto input{ open_input(inspect_mode ? argv[2] : argv[1]) };
+        const auto* path{ inspect_mode ? argv[2] : argv[1] };
+        if (reader == itch::FrameReader::READ_AHEAD && !std::filesystem::is_regular_file(path)) {
+            throw std::runtime_error{ "The read-ahead reader requires a regular file" };
+        }
+        auto input{ open_input(path) };
 
         if (inspect_mode) {
             print_message_counts(inspect(input, reader));
