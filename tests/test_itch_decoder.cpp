@@ -143,6 +143,52 @@ TEST_CASE("A framed Order Cancel reduces the best bid after an execution", "[Rep
     CHECK_FALSE(book.best(Side::ASK).has_value());
 }
 
+TEST_CASE("A framed Order Delete exposes the next best bid", "[Replay]")
+{
+    constexpr auto best_order{ make_add_order_payload() };
+    auto lower_order{ make_add_order_payload() };
+    constexpr std::size_t order_reference_offset{ 11 };
+    constexpr std::size_t last_reference_byte{ order_reference_offset + order_reference_bytes.size() - 1 };
+    lower_order[last_reference_byte] = std::byte{ 0x66 };
+
+    constexpr std::size_t shares_offset{ 20 };
+    constexpr std::array lower_order_shares{
+        std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x28 }
+    };
+    std::ranges::copy(lower_order_shares, lower_order.begin() + shares_offset);
+
+    constexpr std::size_t price_offset{ 32 };
+    constexpr std::array lower_order_price{
+        std::byte{ 0x00 }, std::byte{ 0x0F }, std::byte{ 0x41 }, std::byte{ 0x78 }
+    };
+    std::ranges::copy(lower_order_price, lower_order.begin() + price_offset);
+
+    std::array<std::byte, 19> delete_order{ std::byte{ 0x44 } };
+    std::ranges::copy(order_reference_bytes, delete_order.begin() + order_reference_offset);
+
+    constexpr std::array add_prefix{ std::byte{ 0x00 }, std::byte{ 0x24 } };
+    constexpr std::array delete_prefix{ std::byte{ 0x00 }, std::byte{ 0x13 } };
+    constexpr auto add_frame_size{ add_prefix.size() + best_order.size() };
+    constexpr auto delete_frame_size{ delete_prefix.size() + delete_order.size() };
+    std::array<std::byte, add_frame_size + add_frame_size + delete_frame_size> frames{};
+
+    auto write_position{ std::ranges::copy(add_prefix, frames.begin()).out };
+    write_position = std::ranges::copy(best_order, write_position).out;
+    write_position = std::ranges::copy(add_prefix, write_position).out;
+    write_position = std::ranges::copy(lower_order, write_position).out;
+    write_position = std::ranges::copy(delete_prefix, write_position).out;
+    std::ranges::copy(delete_order, write_position);
+
+    Orderbook book{};
+    replay(frames, book);
+
+    const auto bid{ book.best(Side::BID) };
+    REQUIRE(bid.has_value());
+    CHECK(bid->first == 999800);
+    CHECK(bid->second == 40);
+    CHECK(book.find(999900).empty());
+}
+
 TEST_CASE("Replay stops at a zero-length frame", "[Replay]")
 {
     constexpr std::array end_marker{ std::byte{ 0x00 }, std::byte{ 0x00 } };

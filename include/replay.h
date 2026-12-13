@@ -26,13 +26,16 @@ inline void replay(const ByteBuffer bytes, Orderbook& book)
                 .side = decode_add_order_side(payload),
             });
             break;
+        case itch::delete_order_type:
+            book.remove(decode_delete_order_reference(payload));
+            break;
         case itch::execute_order_type:
             book.execute(
                 decode_execute_order_reference(payload),
                 decode_execute_order_shares(payload)
             );
             break;
-            case itch::cancel_order_type:
+        case itch::cancel_order_type:
             book.cancel(
                 decode_cancel_order_reference(payload),
                 decode_cancel_order_shares(payload)

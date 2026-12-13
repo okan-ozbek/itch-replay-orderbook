@@ -185,7 +185,7 @@ inline OrderReference decode_delete_order_reference(const ByteBuffer payload)
     constexpr std::size_t order_reference_offset{ 11 };
     constexpr std::size_t order_reference_size{ 8 };
 
-    itch::detail::validate_cancel_order(payload);
+    itch::detail::validate_delete_order(payload);
 
     const auto reference_bytes{ payload.subspan(order_reference_offset, order_reference_size) };
 
