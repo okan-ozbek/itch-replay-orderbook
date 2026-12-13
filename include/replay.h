@@ -17,6 +17,7 @@
 
 #include "binary_reader.h"
 #include "itch_decoder.h"
+#include "order_event.h"
 #include "orderbook.h"
 
 struct SymbolOrderbook
@@ -44,59 +45,7 @@ namespace itch::detail {
 
 inline void apply_order_message(const ByteBuffer payload, Orderbook& book)
 {
-    switch (payload.front()) {
-    case add_order_type:
-    case attributed_add_order_type: {
-        const auto [reference, shares, price, side]{ decode_add_order(payload) };
-
-        book.add({
-            .id = reference,
-            .quantity = shares,
-            .price = price,
-            .side = side,
-        });
-
-        break;
-    }
-    case delete_order_type:
-        book.remove(decode_delete_order_reference(payload));
-        break;
-    case execute_order_type: {
-        const auto [reference, shares]{ decode_execute_order(payload) };
-
-        book.execute(reference, shares);
-
-        break;
-    }
-    case execute_order_with_price_type: {
-        const auto execution{ decode_execute_order_with_price(payload) };
-
-        book.execute(execution.reference, execution.shares);
-
-        break;
-    }
-    case replace_order_type: {
-        const auto [old_reference, new_reference, shares, price]{ decode_replace_order(payload) };
-
-        book.replace(
-            old_reference,
-            new_reference,
-            shares,
-            price
-        );
-
-        break;
-    }
-    case cancel_order_type: {
-        const auto [reference, shares]{ decode_cancel_order(payload) };
-
-        book.cancel(reference, shares);
-
-        break;
-    }
-    default:
-        throw std::runtime_error{ "Unsupported ITCH message type in replay" };
-    }
+    apply_order_event(decode_order_event(payload), book);
 }
 
 template <typename Input, typename Apply>
@@ -111,7 +60,7 @@ void replay_frames(Input& input, Apply apply)
     });
 }
 
-inline bool is_displayed_order_update(const std::byte type)
+inline bool is_displayed_order_message(const std::byte type)
 {
     switch (type) {
     case add_order_type:
@@ -141,6 +90,68 @@ inline bool is_displayed_order_update(const std::byte type)
         throw std::runtime_error{
             std::format("Unsupported ITCH message type in replay (0x{:02X})", std::to_integer<unsigned int>(type))
         };
+    }
+}
+
+template <typename Apply, typename Observe>
+void for_each_symbol_order_message(
+    std::istream& input,
+    const std::string_view symbol,
+    Apply apply,
+    Observe observe
+)
+{
+    constexpr std::size_t locate_count{ std::numeric_limits<StockLocate>::max() + std::size_t{ 1 } };
+
+    std::bitset<locate_count> directory_locates{};
+    std::optional<StockLocate> selected_locate{};
+
+    for_each_frame(input, [&](const ByteBuffer payload) {
+        observe(payload);
+
+        const auto type{ payload.front() };
+
+        if (type == system_event_type) {
+            validate_system_event(payload);
+            return;
+        }
+
+        if (type == stock_directory_type) {
+            const auto [locate, directory_symbol]{ decode_stock_directory(payload) };
+
+            if (directory_symbol == symbol) {
+                if (selected_locate != locate && (selected_locate || directory_locates.test(locate))) {
+                    throw std::runtime_error{ "Conflicting ITCH Stock Directory entry for the selected symbol" };
+                }
+
+                selected_locate = locate;
+            }
+            else if (selected_locate == locate) {
+                throw std::runtime_error{ "Conflicting ITCH Stock Directory entry for the selected symbol" };
+            }
+
+            directory_locates.set(locate);
+
+            return;
+        }
+
+        if (!is_displayed_order_message(type)) {
+            return;
+        }
+
+        const auto locate{ decode_stock_locate(payload) };
+
+        if (!directory_locates.test(locate)) {
+            throw std::runtime_error{ "ITCH message has no Stock Directory entry for its stock locate" };
+        }
+
+        if (selected_locate == locate) {
+            apply(payload);
+        }
+    });
+
+    if (!selected_locate) {
+        throw std::runtime_error{ std::format("Symbol '{}' is absent from the Stock Directory", symbol) };
     }
 }
 
@@ -192,10 +203,6 @@ inline SymbolReplayResult replay_symbol(
     std::vector<ItchTimestamp> checkpoint_times
 )
 {
-    constexpr std::size_t locate_count{ std::numeric_limits<StockLocate>::max() + std::size_t{ 1 } };
-
-    std::bitset<locate_count> directory_locates{};
-    std::optional<StockLocate> selected_locate{};
     Orderbook book{};
 
     std::ranges::sort(checkpoint_times);
@@ -212,61 +219,30 @@ inline SymbolReplayResult replay_symbol(
         }
     };
 
-    itch::detail::for_each_frame(input, [&](const ByteBuffer payload) {
-        const auto type{ payload.front() };
-
-        if (!checkpoint_times.empty()) {
-            const auto timestamp{ decode_timestamp(payload) };
-            if (timestamp < last_timestamp) {
-                throw std::runtime_error{ "ITCH timestamps must be in order for checkpoint replay" };
-            }
-            // Wait for a later timestamp so the snapshot includes every update at the cutoff.
-            record_checkpoints_before(timestamp);
-            last_timestamp = timestamp;
-        }
-
-        if (type == itch::system_event_type) {
-            validate_system_event(payload);
+    const auto observe_timestamp = [&](const ByteBuffer payload) {
+        if (checkpoint_times.empty()) {
             return;
         }
 
-        if (type == itch::stock_directory_type) {
-            const auto [locate, directory_symbol]{ decode_stock_directory(payload) };
+        const auto timestamp{ decode_timestamp(payload) };
 
-            if (directory_symbol == symbol) {
-                if (selected_locate != locate && (selected_locate || directory_locates.test(locate))) {
-                    throw std::runtime_error{ "Conflicting ITCH Stock Directory entry for the selected symbol" };
-                }
-
-                selected_locate = locate;
-            }
-            else if (selected_locate == locate) {
-                throw std::runtime_error{ "Conflicting ITCH Stock Directory entry for the selected symbol" };
-            }
-
-            directory_locates.set(locate);
-
-            return;
+        if (timestamp < last_timestamp) {
+            throw std::runtime_error{ "ITCH timestamps must be in order for checkpoint replay" };
         }
 
-        if (!itch::detail::is_displayed_order_update(type)) {
-            return;
-        }
+        // Wait for a later timestamp so the snapshot includes every update at the cutoff.
+        record_checkpoints_before(timestamp);
+        last_timestamp = timestamp;
+    };
 
-        const auto locate{ decode_stock_locate(payload) };
-
-        if (!directory_locates.test(locate)) {
-            throw std::runtime_error{ "ITCH message has no Stock Directory entry for its stock locate" };
-        }
-
-        if (selected_locate == locate) {
+    itch::detail::for_each_symbol_order_message(
+        input,
+        symbol,
+        [&](const ByteBuffer payload) {
             itch::detail::apply_order_message(payload, book);
-        }
-    });
-
-    if (!selected_locate) {
-        throw std::runtime_error{ std::format("Symbol '{}' is absent from the Stock Directory", symbol) };
-    }
+        },
+        observe_timestamp
+    );
 
     if (!checkpoint_times.empty()) {
         if (checkpoint_times.back() > last_timestamp) {
@@ -281,6 +257,25 @@ inline SymbolReplayResult replay_symbol(
 inline Orderbook replay_symbol(std::istream& input, const std::string_view symbol)
 {
     return replay_symbol(input, symbol, {}).book;
+}
+
+inline std::vector<itch::OrderEvent> load_symbol_order_events(
+    std::istream& input,
+    const std::string_view symbol
+)
+{
+    std::vector<itch::OrderEvent> events;
+
+    itch::detail::for_each_symbol_order_message(
+        input,
+        symbol,
+        [&](const ByteBuffer payload) {
+            events.push_back(itch::decode_order_event(payload));
+        },
+        [](ByteBuffer) {}
+    );
+
+    return events;
 }
 
 #endif // ITCH_REPLAY_ORDERBOOK_REPLAY_H

@@ -541,6 +541,20 @@ TEST_CASE("Streaming replay applies only the selected symbol's displayed order u
     CHECK(bid->first == 999900);
     CHECK(bid->second == 70);
     CHECK_FALSE(book.best(Side::ASK).has_value());
+
+    auto workload_input{ frame_stream(frames) };
+    const auto events{ load_symbol_order_events(workload_input, "ALPHA") };
+
+    REQUIRE(events.size() == 2);
+
+    Orderbook predecoded_book;
+
+    for (const auto& event : events) {
+        itch::apply_order_event(event, predecoded_book);
+    }
+
+    CHECK(predecoded_book.best(Side::BID) == book.best(Side::BID));
+    CHECK(predecoded_book.best(Side::ASK) == book.best(Side::ASK));
 }
 
 TEST_CASE("Streaming symbol replay reports invalid input", "[Replay]")

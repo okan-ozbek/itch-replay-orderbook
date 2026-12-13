@@ -30,3 +30,25 @@ TARGET_LINK_LIBRARIES(itch_replay_tests PRIVATE Catch2::Catch2WithMain)
 INCLUDE(CTest)
 INCLUDE("${catch2_SOURCE_DIR}/extras/Catch.cmake")
 catch_discover_tests(itch_replay_tests)
+
+OPTION(ITCH_BUILD_BENCHMARKS "Build the ITCH replay benchmarks" OFF)
+
+IF(ITCH_BUILD_BENCHMARKS)
+    SET(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "Build Google Benchmark tests" FORCE)
+    SET(BENCHMARK_ENABLE_INSTALL OFF CACHE BOOL "Install Google Benchmark" FORCE)
+    FETCHCONTENT_DECLARE(
+        GoogleBenchmark
+        GIT_REPOSITORY https://github.com/google/benchmark.git
+        GIT_TAG v1.9.4
+        GIT_SHALLOW TRUE
+    )
+    FETCHCONTENT_MAKEAVAILABLE(GoogleBenchmark)
+
+    ADD_EXECUTABLE(
+        itch_replay_bench
+        benchmarks/book_updates.cpp
+    )
+
+    TARGET_COMPILE_FEATURES(itch_replay_bench PRIVATE cxx_std_23)
+    TARGET_LINK_LIBRARIES(itch_replay_bench PRIVATE benchmark::benchmark)
+ENDIF()

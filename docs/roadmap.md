@@ -45,3 +45,20 @@ Use a separate Google Benchmark target. Measure decoding alone, book updates on 
 Use repeated Release runs on the same machine. Compare real session windows and synthetic workloads with dense and sparse price levels. Report median messages per second, variation between runs, and peak memory per implementation. Save the raw results and record the benchmark commands, capture, CPU, and compiler.
 
 **Done when** someone can clone the repository, run the tests and fixture demo, and reproduce the three-way comparison.
+
+### Run the map book-update baseline
+
+Enable the optional Google Benchmark target in a Release build.
+
+```sh
+cmake -S . -B build-benchmarks -DCMAKE_BUILD_TYPE=Release -DITCH_BUILD_BENCHMARKS=ON
+cmake --build build-benchmarks --config Release --target itch_replay_bench
+```
+
+Run the benchmark from the repository root with the extracted capture and a symbol. Use `build-benchmarks/Release/` for the executable when using a multi-configuration generator such as Visual Studio.
+
+```sh
+build-benchmarks/itch_replay_bench data/itch/12302019.NASDAQ_ITCH50 AAPL --benchmark_repetitions=5 --benchmark_min_time=1s --benchmark_out=data/itch/map-book-updates.json --benchmark_out_format=json
+```
+
+The benchmark decodes the chosen symbol's ITCH messages into order events once before timing. Each iteration starts with an empty map book and applies the same sequence of events. The reported `items_per_second` counts book updates for that symbol. File reads, decoding, book construction and destruction, and quote printing are outside the timed loop.
