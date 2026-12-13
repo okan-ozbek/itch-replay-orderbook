@@ -2,10 +2,9 @@
 #define ITCH_REPLAY_ORDERBOOK_BINARY_READER_H
 
 #include <cstddef>
-#include <span>
 #include <stdexcept>
 
-using ByteBuffer = std::span<const std::byte>;
+#include "byte_buffer.h"
 
 inline ByteBuffer read_frame(const ByteBuffer bytes, std::size_t& offset)
 {

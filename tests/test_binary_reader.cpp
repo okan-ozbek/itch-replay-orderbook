@@ -31,7 +31,7 @@ TEST_CASE("read_frame reads consecutive payloads", "[BinaryReader]")
 
 TEST_CASE("read_frame reads the length in big-endian order", "[BinaryReader]")
 {
-    constexpr std::array bytes{ std::byte{0x01}, std::byte{0x00} };
+    constexpr std::array<std::byte, 2 + 256> bytes{ std::byte{0x01}, std::byte{0x00} };
     std::size_t offset{ 0 };
 
     const auto payload{ read_frame(bytes, offset) };
