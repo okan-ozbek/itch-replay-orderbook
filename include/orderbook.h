@@ -18,6 +18,7 @@
 #include "order_types.h"
 
 using Quantity = std::uint32_t;
+using BestQuote = std::optional<std::pair<Price, Quantity>>;
 
 struct Order
 {
@@ -96,7 +97,7 @@ public:
         }
     }
 
-    std::optional<std::pair<Price, Quantity>> best(const Side side)
+    BestQuote best(const Side side) const
     {
         if (side == Side::BID && !m_bids.empty()) {
             return quote_at(*m_bids.rbegin());

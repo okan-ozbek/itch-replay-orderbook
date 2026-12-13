@@ -1,6 +1,7 @@
 #ifndef ITCH_REPLAY_ORDERBOOK_REPLAY_H
 #define ITCH_REPLAY_ORDERBOOK_REPLAY_H
 
+#include <algorithm>
 #include <bitset>
 #include <cstddef>
 #include <format>
@@ -11,6 +12,8 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "binary_reader.h"
 #include "itch_decoder.h"
@@ -23,6 +26,19 @@ struct SymbolOrderbook
 };
 
 using SymbolOrderbooks = std::unordered_map<StockLocate, SymbolOrderbook>;
+
+struct BookCheckpoint
+{
+    ItchTimestamp time;
+    BestQuote bid;
+    BestQuote ask;
+};
+
+struct SymbolReplayResult
+{
+    Orderbook book;
+    std::vector<BookCheckpoint> checkpoints;
+};
 
 namespace itch::detail {
 
@@ -170,7 +186,11 @@ inline void replay(const ByteBuffer bytes, SymbolOrderbooks& books)
     });
 }
 
-inline Orderbook replay_symbol(std::istream& input, const std::string_view symbol)
+inline SymbolReplayResult replay_symbol(
+    std::istream& input,
+    const std::string_view symbol,
+    std::vector<ItchTimestamp> checkpoint_times
+)
 {
     constexpr std::size_t locate_count{ std::numeric_limits<StockLocate>::max() + std::size_t{ 1 } };
 
@@ -178,8 +198,37 @@ inline Orderbook replay_symbol(std::istream& input, const std::string_view symbo
     std::optional<StockLocate> selected_locate{};
     Orderbook book{};
 
-    itch::detail::replay_frames(input, [&](const ByteBuffer payload) {
+    std::ranges::sort(checkpoint_times);
+    const auto duplicates{ std::ranges::unique(checkpoint_times) };
+    checkpoint_times.erase(duplicates.begin(), duplicates.end());
+
+    std::vector<BookCheckpoint> checkpoints;
+    checkpoints.reserve(checkpoint_times.size());
+    ItchTimestamp last_timestamp{};
+
+    const auto record_checkpoints_before = [&](const ItchTimestamp timestamp) {
+        while (checkpoints.size() < checkpoint_times.size() && checkpoint_times[checkpoints.size()] < timestamp) {
+            checkpoints.push_back({ checkpoint_times[checkpoints.size()], book.best(Side::BID), book.best(Side::ASK) });
+        }
+    };
+
+    itch::detail::for_each_frame(input, [&](const ByteBuffer payload) {
         const auto type{ payload.front() };
+
+        if (!checkpoint_times.empty()) {
+            const auto timestamp{ decode_timestamp(payload) };
+            if (timestamp < last_timestamp) {
+                throw std::runtime_error{ "ITCH timestamps must be in order for checkpoint replay" };
+            }
+            // Wait for a later timestamp so the snapshot includes every update at the cutoff.
+            record_checkpoints_before(timestamp);
+            last_timestamp = timestamp;
+        }
+
+        if (type == itch::system_event_type) {
+            validate_system_event(payload);
+            return;
+        }
 
         if (type == itch::stock_directory_type) {
             const auto [locate, directory_symbol]{ decode_stock_directory(payload) };
@@ -219,7 +268,19 @@ inline Orderbook replay_symbol(std::istream& input, const std::string_view symbo
         throw std::runtime_error{ std::format("Symbol '{}' is absent from the Stock Directory", symbol) };
     }
 
-    return book;
+    if (!checkpoint_times.empty()) {
+        if (checkpoint_times.back() > last_timestamp) {
+            throw std::runtime_error{ "A checkpoint is later than the final ITCH timestamp" };
+        }
+        record_checkpoints_before(last_timestamp + ItchTimestamp{ 1 });
+    }
+
+    return { std::move(book), std::move(checkpoints) };
+}
+
+inline Orderbook replay_symbol(std::istream& input, const std::string_view symbol)
+{
+    return replay_symbol(input, symbol, {}).book;
 }
 
 #endif // ITCH_REPLAY_ORDERBOOK_REPLAY_H

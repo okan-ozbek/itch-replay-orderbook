@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <sstream>
 #include <stdexcept>
@@ -170,6 +172,16 @@ constexpr void set_stock_locate(const std::span<std::byte> payload, const StockL
 
     locate_bytes.front() = static_cast<std::byte>(locate / byte_radix);
     locate_bytes.back() = static_cast<std::byte>(locate % byte_radix);
+}
+
+void set_timestamp(const std::span<std::byte> payload, const ItchTimestamp time)
+{
+    auto encoded{ static_cast<std::uint64_t>(time.count()) };
+    auto timestamp_bytes{ payload.subspan(5, 6) };
+    for (auto byte{ timestamp_bytes.rbegin() }; byte != timestamp_bytes.rend(); ++byte) {
+        *byte = static_cast<std::byte>(encoded & 0xFF);
+        encoded >>= 8;
+    }
 }
 
 constexpr auto make_stock_directory_payload(const StockLocate locate, const std::string_view symbol)
@@ -567,6 +579,82 @@ TEST_CASE("Streaming symbol replay reports invalid input", "[Replay]")
         frames.pop_back();
         auto input{ frame_stream(frames) };
         CHECK_THROWS_WITH(replay_symbol(input, "ALPHA"), "Incomplete frame payload");
+    }
+}
+
+TEST_CASE("Streaming checkpoints include all updates at the requested time", "[Replay]")
+{
+    using namespace std::chrono_literals;
+    constexpr StockLocate locate{ 1 };
+    auto directory{ make_stock_directory_payload(locate, "ALPHA") };
+    set_timestamp(directory, 9h);
+
+    auto bid{ make_add_order_payload() };
+    set_stock_locate(bid, locate);
+    set_timestamp(bid, 9h + 30min);
+
+    auto execution{ make_execute_order_payload() };
+    set_stock_locate(execution, locate);
+    set_timestamp(execution, 10h);
+
+    auto ask{ bid };
+    constexpr std::size_t reference_offset{ 11 };
+    constexpr std::size_t side_offset{ 19 };
+    constexpr std::size_t price_offset{ 32 };
+    constexpr std::array ask_price{ std::byte{ 0 }, std::byte{ 0x0F }, std::byte{ 0x42 }, std::byte{ 0x40 } };
+    std::ranges::copy(replacement_reference_bytes, ask.begin() + reference_offset);
+    ask[side_offset] = std::byte{ 'S' };
+    std::ranges::copy(ask_price, ask.begin() + price_offset);
+    set_timestamp(ask, 10h);
+
+    auto later_execution{ execution };
+    set_timestamp(later_execution, 11h);
+
+    std::array<std::byte, 12> end{ std::byte{ 'S' } };
+    end.back() = std::byte{ 'C' };
+    set_timestamp(end, 12h);
+
+    std::vector<std::byte> frames;
+    append_frame(frames, directory);
+    append_frame(frames, bid);
+    append_frame(frames, execution);
+    append_frame(frames, ask);
+    append_frame(frames, later_execution);
+    append_frame(frames, end);
+
+    SECTION("Snapshots are chronological and preserve the state at each cutoff")
+    {
+        auto input{ frame_stream(frames) };
+        const auto [book, checkpoints]{ replay_symbol(input, "ALPHA", { 12h, 10h, 9h, 10h - 1ns, 10h, 11h }) };
+
+        REQUIRE(checkpoints.size() == 5);
+        CHECK(checkpoints[0].time == 9h);
+        CHECK_FALSE(checkpoints[0].bid.has_value());
+        CHECK_FALSE(checkpoints[0].ask.has_value());
+        CHECK(checkpoints[1].time == 10h - 1ns);
+        CHECK((checkpoints[1].bid == BestQuote{ { 999900, 100 } }));
+        CHECK_FALSE(checkpoints[1].ask.has_value());
+        CHECK(checkpoints[2].time == 10h);
+        CHECK((checkpoints[2].bid == BestQuote{ { 999900, 70 } }));
+        CHECK((checkpoints[2].ask == BestQuote{ { 1000000, 100 } }));
+        CHECK(checkpoints[3].time == 11h);
+        CHECK((checkpoints[3].bid == BestQuote{ { 999900, 40 } }));
+        CHECK(checkpoints[4].time == 12h);
+        CHECK(checkpoints[4].bid == book.best(Side::BID));
+        CHECK(checkpoints[4].ask == book.best(Side::ASK));
+    }
+
+    SECTION("The capture does not cover the requested time")
+    {
+        auto input{ frame_stream(frames) };
+        CHECK_THROWS_WITH(replay_symbol(input, "ALPHA", { 12h + 1ns }), "A checkpoint is later than the final ITCH timestamp");
+    }
+
+    SECTION("An out-of-order timestamp invalidates the snapshots")
+    {
+        append_frame(frames, later_execution);
+        auto input{ frame_stream(frames) };
+        CHECK_THROWS_WITH(replay_symbol(input, "ALPHA", { 10h }), "ITCH timestamps must be in order for checkpoint replay");
     }
 }
 

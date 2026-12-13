@@ -2,6 +2,8 @@
 // Created by Okan Özbek on 11/12/2026.
 //
 
+#include <charconv>
+#include <chrono>
 #include <cstddef>
 #include <cstdlib>
 #include <exception>
@@ -10,7 +12,10 @@
 #include <iostream>
 #include <numeric>
 #include <stdexcept>
+#include <string>
 #include <string_view>
+#include <system_error>
+#include <vector>
 
 #include "../include/inspect.h"
 #include "../include/replay.h"
@@ -26,21 +31,77 @@ std::ifstream open_input(const char* path)
     return input;
 }
 
-void print_quote(std::string_view label, Side side, Orderbook& book)
+ItchTimestamp parse_checkpoint_time(const std::string_view time)
 {
-    if (const auto quote{ book.best(side) }) {
-        const auto [price, quantity]{ *quote };
+    const auto invalid_time = [&] {
+        return std::runtime_error{ std::format("Invalid checkpoint time '{}'. Use HH:MM or HH:MM:SS", time) };
+    };
+    const bool with_seconds{ time.size() == 8 };
+    if ((!with_seconds && time.size() != 5) || time[2] != ':' || (with_seconds && time[5] != ':')) {
+        throw invalid_time();
+    }
 
-        std::cout << std::format("{}: {} shares at {}\n", label, quantity, price);
+    const auto read_component = [&](const std::size_t offset, const unsigned int limit) {
+        const auto first{ time.data() + offset };
+        const auto last{ first + 2 };
+        unsigned int value{};
+        const auto [end, error]{ std::from_chars(first, last, value) };
+        if (error != std::errc{} || end != last || value >= limit) {
+            throw invalid_time();
+        }
+        return value;
+    };
+
+    const std::chrono::hours hours{ read_component(0, 24) };
+    const std::chrono::minutes minutes{ read_component(3, 60) };
+    const std::chrono::seconds seconds{ with_seconds ? read_component(6, 60) : 0U };
+    return hours + minutes + seconds;
+}
+
+std::vector<ItchTimestamp> parse_checkpoint_options(const int argc, char* argv[])
+{
+    std::vector<ItchTimestamp> times;
+    for (int index{ 3 }; index < argc; index += 2) {
+        if (std::string_view{ argv[index] } != "--at") {
+            throw std::runtime_error{ std::format("Unknown replay option '{}'", argv[index]) };
+        }
+        if (index + 1 == argc) {
+            throw std::runtime_error{ "--at requires a time in HH:MM or HH:MM:SS format" };
+        }
+        times.push_back(parse_checkpoint_time(argv[index + 1]));
+    }
+    return times;
+}
+
+void print_quote(const std::string_view label, const BestQuote& quote, const bool decimal_prices)
+{
+    if (quote) {
+        const auto [price, quantity]{ *quote };
+        constexpr Price price_scale{ 10000 };
+        const auto price_text{ decimal_prices
+            ? std::format("${}.{:04}", price / price_scale, price % price_scale)
+            : std::to_string(price) };
+
+        std::cout << std::format("{}: {} {} at {}\n", label, quantity, quantity == 1 ? "share" : "shares", price_text);
     } else {
         std::cout << std::format("{}: empty\n", label);
     }
 }
 
-void print_quotes(Orderbook& book)
+void print_quotes(const Orderbook& book, const bool decimal_prices = false)
 {
-    print_quote("BID", Side::BID, book);
-    print_quote("ASK", Side::ASK, book);
+    print_quote("BID", book.best(Side::BID), decimal_prices);
+    print_quote("ASK", book.best(Side::ASK), decimal_prices);
+}
+
+void print_checkpoint(const BookCheckpoint& checkpoint)
+{
+    const std::chrono::hh_mm_ss time{ std::chrono::floor<std::chrono::seconds>(checkpoint.time) };
+    std::cout << std::format(
+        "Checkpoint {:02}:{:02}:{:02} ET\n", time.hours().count(), time.minutes().count(), time.seconds().count()
+    );
+    print_quote("BID", checkpoint.bid, true);
+    print_quote("ASK", checkpoint.ask, true);
 }
 
 void print_message_counts(const MessageCounts& counts)
@@ -70,11 +131,9 @@ int main(const int argc, char* argv[])
 {
     const bool inspect_mode{ argc > 1 && std::string_view{ argv[1] } == "--inspect" };
 
-    if (
-        (argc != 2 && argc != 3) ||
-        (inspect_mode && argc != 3)
-    ) {
-        std::cerr << "Usage: itch_replay <itch-file> [symbol]\n       itch_replay --inspect <itch-file>\n";
+    if (argc < 2 || (inspect_mode && argc != 3) || (!inspect_mode && argc > 2 && std::string_view{ argv[2] } == "--at")) {
+        std::cerr << "Usage: itch_replay <itch-file> [symbol [--at HH:MM[:SS]]...]\n"
+                     "       itch_replay --inspect <itch-file>\n";
         return EXIT_FAILURE;
     }
 
@@ -84,11 +143,17 @@ int main(const int argc, char* argv[])
         if (inspect_mode) {
             print_message_counts(inspect(input));
         }
-        else if (argc == 3) {
+        else if (argc >= 3) {
             const std::string_view symbol{ argv[2] };
-            auto book{ replay_symbol(input, symbol) };
+            const auto [book, checkpoints]{ replay_symbol(input, symbol, parse_checkpoint_options(argc, argv)) };
             std::cout << std::format("Symbol: {}\n", symbol);
-            print_quotes(book);
+            for (const auto& checkpoint : checkpoints) {
+                print_checkpoint(checkpoint);
+            }
+            if (!checkpoints.empty()) {
+                std::cout << "Final quote\n";
+            }
+            print_quotes(book, !checkpoints.empty());
         }
         else {
             Orderbook book{};

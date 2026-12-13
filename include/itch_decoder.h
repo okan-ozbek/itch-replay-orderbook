@@ -1,6 +1,7 @@
 #ifndef ITCH_REPLAY_ORDERBOOK_ITCH_DECODER_H
 #define ITCH_REPLAY_ORDERBOOK_ITCH_DECODER_H
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -12,6 +13,7 @@
 
 using ShareQuantity = std::uint32_t;
 using StockLocate = std::uint16_t;
+using ItchTimestamp = std::chrono::nanoseconds;
 
 struct AddOrder
 {
@@ -84,13 +86,13 @@ inline void validate_message(
     }
 }
 
-template <typename UInt>
+template <typename UInt, std::size_t Width = sizeof(UInt)>
 inline UInt read_big_endian(const ByteBuffer payload, const std::size_t offset)
 {
     constexpr unsigned int byte_radix{ 256 };
     UInt value{};
 
-    for (const auto byte : payload.subspan(offset, sizeof(UInt))) {
+    for (const auto byte : payload.subspan(offset, Width)) {
         value = static_cast<UInt>(value * byte_radix + std::to_integer<UInt>(byte));
     }
 
@@ -122,6 +124,18 @@ inline OrderQuantityChange decode_quantity_change(const ByteBuffer payload)
 }
 
 } // namespace itch::detail
+
+inline ItchTimestamp decode_timestamp(const ByteBuffer payload)
+{
+    constexpr std::size_t timestamp_offset{ 5 };
+    constexpr std::size_t timestamp_size{ 6 };
+    if (payload.size() < timestamp_offset + timestamp_size) {
+        throw std::runtime_error{ "Incomplete ITCH timestamp" };
+    }
+
+    const auto nanoseconds{ itch::detail::read_big_endian<std::uint64_t, timestamp_size>(payload, timestamp_offset) };
+    return ItchTimestamp{ static_cast<ItchTimestamp::rep>(nanoseconds) };
+}
 
 inline AddOrder decode_add_order(const ByteBuffer payload)
 {

@@ -18,6 +18,14 @@ The archive passed gzip integrity validation. The SHA-256 computed from the down
 
 Extract the archive into `data/itch/` before running the CLI. To stream the session from the start and print the final quote for `AAPL`, run `itch_replay data/itch/12302019.NASDAQ_ITCH50 AAPL` from the repository root using the built executable. The Stock Directory supplies the stock locate, and replay keeps a book only for the selected symbol.
 
+Use `--at` once per checkpoint to print the best bid, best ask, and their displayed share quantities during the session.
+
+```text
+itch_replay data/itch/12302019.NASDAQ_ITCH50 AAPL --at 10:00 --at 12:00
+```
+
+Enter Nasdaq feed times in Eastern time as `HH:MM` or `HH:MM:SS`. Each checkpoint includes every update at or before that time. The CLI prints checkpoints in chronological order, followed by the final quote. Checkpoint runs display prices in dollars with four decimal places and require chronologically ordered timestamps.
+
 ## 3. Add two alternatives behind the same book interface
 
 | Implementation | Price-level storage | Question to test |
