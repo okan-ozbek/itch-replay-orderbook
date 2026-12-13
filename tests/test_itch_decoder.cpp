@@ -74,6 +74,34 @@ constexpr auto make_add_execute_frames()
     return frames;
 }
 
+constexpr std::array replacement_reference_bytes{
+    std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x02 },
+    std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x66 }
+};
+
+constexpr auto make_replace_order_payload()
+{
+    std::array<std::byte, 35> payload{ std::byte{ 0x55 } };
+    constexpr std::size_t old_reference_offset{ 11 };
+    constexpr std::size_t new_reference_offset{ 19 };
+    std::ranges::copy(order_reference_bytes, payload.begin() + old_reference_offset);
+    std::ranges::copy(replacement_reference_bytes, payload.begin() + new_reference_offset);
+
+    constexpr std::size_t shares_offset{ 27 };
+    constexpr std::array shares{
+        std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x28 }
+    };
+    std::ranges::copy(shares, payload.begin() + shares_offset);
+
+    constexpr std::size_t price_offset{ 31 };
+    constexpr std::array price{
+        std::byte{ 0x00 }, std::byte{ 0x0F }, std::byte{ 0x42 }, std::byte{ 0x40 }
+    };
+    std::ranges::copy(price, payload.begin() + price_offset);
+
+    return payload;
+}
+
 } // namespace
 
 TEST_CASE("Add Order decoder reads the fields needed by the order book", "[ItchDecoder]")
@@ -187,6 +215,75 @@ TEST_CASE("A framed Order Delete exposes the next best bid", "[Replay]")
     CHECK(bid->first == 999800);
     CHECK(bid->second == 40);
     CHECK(book.find(999900).empty());
+}
+
+TEST_CASE("Order Replace decoder reads both references, shares, and price", "[ItchDecoder]")
+{
+    auto payload{ make_replace_order_payload() };
+
+    SECTION("Valid payload")
+    {
+        const auto replacement{ decode_replace_order(payload) };
+        CHECK(replacement.old_reference == OrderReference{ 0x0000000100000065 });
+        CHECK(replacement.new_reference == OrderReference{ 0x0000000200000066 });
+        CHECK(replacement.shares == 40);
+        CHECK(replacement.price == 1000000);
+    }
+
+    SECTION("Truncated payload")
+    {
+        const auto truncated{ ByteBuffer{ payload }.first(payload.size() - 1) };
+        CHECK_THROWS_AS(decode_replace_order(truncated), std::runtime_error);
+    }
+
+    SECTION("Unexpected message type")
+    {
+        payload.front() = std::byte{ 0x45 };
+        CHECK_THROWS_AS(decode_replace_order(payload), std::runtime_error);
+    }
+}
+
+TEST_CASE("Replay applies a fill to the replacement order reference", "[Replay]")
+{
+    constexpr auto add_order{ make_add_order_payload() };
+    constexpr auto replace_order{ make_replace_order_payload() };
+    auto execute_order{ make_execute_order_payload() };
+
+    constexpr std::size_t execute_reference_offset{ 11 };
+    std::ranges::copy(replacement_reference_bytes, execute_order.begin() + execute_reference_offset);
+    constexpr std::size_t executed_shares_offset{ 19 };
+    constexpr std::array executed_shares{
+        std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x0A }
+    };
+    std::ranges::copy(executed_shares, execute_order.begin() + executed_shares_offset);
+
+    constexpr std::array add_prefix{ std::byte{ 0x00 }, std::byte{ 0x24 } };
+    constexpr std::array replace_prefix{ std::byte{ 0x00 }, std::byte{ 0x23 } };
+    constexpr std::array execute_prefix{ std::byte{ 0x00 }, std::byte{ 0x1F } };
+    constexpr auto frame_bytes{
+        add_prefix.size() + add_order.size() +
+        replace_prefix.size() + replace_order.size() +
+        execute_prefix.size() + execute_order.size()
+    };
+    std::array<std::byte, frame_bytes> frames{};
+
+    const std::array<ByteBuffer, 6> chunks{
+        add_prefix, add_order, replace_prefix, replace_order, execute_prefix, execute_order
+    };
+    auto write_position{ frames.begin() };
+    for (const auto chunk : chunks) {
+        write_position = std::ranges::copy(chunk, write_position).out;
+    }
+
+    Orderbook book{};
+    replay(frames, book);
+
+    const auto bid{ book.best(Side::BID) };
+    REQUIRE(bid.has_value());
+    CHECK(bid->first == 1000000);
+    CHECK(bid->second == 30);
+    CHECK(book.find(999900).empty());
+    CHECK_FALSE(book.best(Side::ASK).has_value());
 }
 
 TEST_CASE("Replay stops at a zero-length frame", "[Replay]")

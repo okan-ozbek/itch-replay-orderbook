@@ -15,6 +15,7 @@ namespace itch {
 inline constexpr std::byte add_order_type{ 0x41 };
 inline constexpr std::byte delete_order_type{ 0x44 };
 inline constexpr std::byte execute_order_type{ 0x45 };
+inline constexpr std::byte replace_order_type{ 0x55 };
 inline constexpr std::byte cancel_order_type{ 0x58 };
 
 } // namespace itch
@@ -190,6 +191,45 @@ inline OrderReference decode_delete_order_reference(const ByteBuffer payload)
     const auto reference_bytes{ payload.subspan(order_reference_offset, order_reference_size) };
 
     return itch::detail::read_big_endian(reference_bytes);
+}
+
+struct OrderReplacement
+{
+    OrderReference old_reference;
+    OrderReference new_reference;
+    ShareQuantity shares;
+    Price price;
+};
+
+inline OrderReplacement decode_replace_order(const ByteBuffer payload)
+{
+    if (constexpr std::size_t replace_order_size{ 35 }; payload.size() != replace_order_size) {
+        throw std::runtime_error{ "Invalid ITCH Order Replace payload size" };
+    }
+
+    if (payload.front() != itch::replace_order_type) {
+        throw std::runtime_error{ "Expected an ITCH Order Replace (U) message" };
+    }
+
+    constexpr std::size_t old_reference_offset{ 11 };
+    constexpr std::size_t new_reference_offset{ 19 };
+    constexpr std::size_t reference_size{ 8 };
+    constexpr std::size_t shares_offset{ 27 };
+    constexpr std::size_t shares_size{ 4 };
+    constexpr std::size_t price_offset{ 31 };
+    constexpr std::size_t price_size{ 4 };
+
+    const auto old_reference_bytes{ payload.subspan(old_reference_offset, reference_size) };
+    const auto new_reference_bytes{ payload.subspan(new_reference_offset, reference_size) };
+    const auto shares_bytes{ payload.subspan(shares_offset, shares_size) };
+    const auto price_bytes{ payload.subspan(price_offset, price_size) };
+
+    return {
+        .old_reference = itch::detail::read_big_endian(old_reference_bytes),
+        .new_reference = itch::detail::read_big_endian(new_reference_bytes),
+        .shares = static_cast<ShareQuantity>(itch::detail::read_big_endian(shares_bytes)),
+        .price = static_cast<Price>(itch::detail::read_big_endian(price_bytes)),
+    };
 }
 
 #endif // ITCH_REPLAY_ORDERBOOK_ITCH_DECODER_H

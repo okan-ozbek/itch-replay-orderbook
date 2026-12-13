@@ -35,6 +35,16 @@ inline void replay(const ByteBuffer bytes, Orderbook& book)
                 decode_execute_order_shares(payload)
             );
             break;
+        case itch::replace_order_type: {
+            const auto replacement{ decode_replace_order(payload) };
+            book.replace(
+                replacement.old_reference,
+                replacement.new_reference,
+                replacement.shares,
+                replacement.price
+            );
+            break;
+        }
         case itch::cancel_order_type:
             book.cancel(
                 decode_cancel_order_reference(payload),
