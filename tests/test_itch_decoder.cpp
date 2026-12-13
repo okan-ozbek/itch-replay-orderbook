@@ -8,7 +8,7 @@
 
 #include "../include/itch_decoder.h"
 
-TEST_CASE("decode_add_order_reference reads all eight bytes in big-endian order", "[ItchDecoder]")
+TEST_CASE("Add Order decoder reads the order reference and shares in big-endian order", "[ItchDecoder]")
 {
     std::array<std::byte, 36> payload{ std::byte{ 0x41 } };
     constexpr std::size_t order_reference_offset{ 11 };
@@ -18,22 +18,31 @@ TEST_CASE("decode_add_order_reference reads all eight bytes in big-endian order"
     };
     std::ranges::copy(reference, payload.begin() + order_reference_offset);
 
-    REQUIRE(decode_add_order_reference(payload) == std::uint64_t{ 0x0000000100000065 });
+    constexpr std::size_t shares_offset{ 20 };
+    constexpr std::array shares{
+        std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x64 }
+    };
+    std::ranges::copy(shares, payload.begin() + shares_offset);
+
+    CHECK(decode_add_order_reference(payload) == std::uint64_t{ 0x0000000100000065 });
+    CHECK(decode_add_order_shares(payload) == 100);
 }
 
-TEST_CASE("decode_add_order_reference rejects invalid Add Order payloads", "[ItchDecoder]")
+TEST_CASE("Add Order decoder rejects invalid payloads", "[ItchDecoder]")
 {
     SECTION("Truncated message")
     {
         constexpr std::array<std::byte, 35> payload{ std::byte{ 0x41 } };
 
-        REQUIRE_THROWS_AS(decode_add_order_reference(payload), std::runtime_error);
+        CHECK_THROWS_AS(decode_add_order_reference(payload), std::runtime_error);
+        CHECK_THROWS_AS(decode_add_order_shares(payload), std::runtime_error);
     }
 
     SECTION("Unexpected message type")
     {
         constexpr std::array<std::byte, 36> payload{ std::byte{ 0x46 } };
 
-        REQUIRE_THROWS_AS(decode_add_order_reference(payload), std::runtime_error);
+        CHECK_THROWS_AS(decode_add_order_reference(payload), std::runtime_error);
+        CHECK_THROWS_AS(decode_add_order_shares(payload), std::runtime_error);
     }
 }
