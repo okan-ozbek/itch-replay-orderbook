@@ -18,23 +18,24 @@ inline void replay(const ByteBuffer bytes, Orderbook& book)
         }
 
         switch (payload.front()) {
-        case itch::add_order_type:
+        case itch::add_order_type: {
+            const auto order{ decode_add_order(payload) };
             book.add({
-                .id = decode_add_order_reference(payload),
-                .quantity = decode_add_order_shares(payload),
-                .price = decode_add_order_price(payload),
-                .side = decode_add_order_side(payload),
+                .id = order.reference,
+                .quantity = order.shares,
+                .price = order.price,
+                .side = order.side,
             });
             break;
+        }
         case itch::delete_order_type:
             book.remove(decode_delete_order_reference(payload));
             break;
-        case itch::execute_order_type:
-            book.execute(
-                decode_execute_order_reference(payload),
-                decode_execute_order_shares(payload)
-            );
+        case itch::execute_order_type: {
+            const auto [reference, shares]{ decode_execute_order(payload) };
+            book.execute(reference, shares);
             break;
+        }
         case itch::replace_order_type: {
             const auto replacement{ decode_replace_order(payload) };
             book.replace(
@@ -45,12 +46,11 @@ inline void replay(const ByteBuffer bytes, Orderbook& book)
             );
             break;
         }
-        case itch::cancel_order_type:
-            book.cancel(
-                decode_cancel_order_reference(payload),
-                decode_cancel_order_shares(payload)
-            );
+        case itch::cancel_order_type: {
+            const auto [reference, shares]{ decode_cancel_order(payload) };
+            book.cancel(reference, shares);
             break;
+        }
         default:
             throw std::runtime_error{ "Unsupported ITCH message type in replay" };
         }

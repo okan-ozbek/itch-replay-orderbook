@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <stdexcept>
 
 #include <catch2/catch_test_macros.hpp>
@@ -108,23 +107,25 @@ TEST_CASE("Add Order decoder reads the fields needed by the order book", "[ItchD
 {
     auto payload{ make_add_order_payload() };
 
-    CHECK(decode_add_order_reference(payload) == std::uint64_t{ 0x0000000100000065 });
-    CHECK(decode_add_order_shares(payload) == 100);
-    CHECK(decode_add_order_side(payload) == Side::BID);
-    CHECK(decode_add_order_price(payload) == 999900);
+    const auto order{ decode_add_order(payload) };
+    CHECK(order.reference == OrderReference{ 0x0000000100000065 });
+    CHECK(order.shares == 100);
+    CHECK(order.side == Side::BID);
+    CHECK(order.price == 999900);
 
     constexpr std::size_t side_offset{ 19 };
     payload[side_offset] = std::byte{ 0x53 };
 
-    CHECK(decode_add_order_side(payload) == Side::ASK);
+    CHECK(decode_add_order(payload).side == Side::ASK);
 }
 
 TEST_CASE("Order Executed decoder reads the order reference and executed shares", "[ItchDecoder]")
 {
     constexpr auto payload{ make_execute_order_payload() };
 
-    CHECK(decode_execute_order_reference(payload) == OrderReference{ 0x0000000100000065 });
-    CHECK(decode_execute_order_shares(payload) == 30);
+    const auto execution{ decode_execute_order(payload) };
+    CHECK(execution.reference == OrderReference{ 0x0000000100000065 });
+    CHECK(execution.shares == 30);
 }
 
 TEST_CASE("A framed Add Order followed by Order Executed reduces the best bid", "[Replay]")
@@ -310,20 +311,14 @@ TEST_CASE("Add Order decoder rejects invalid payloads", "[ItchDecoder]")
     {
         constexpr std::array<std::byte, 35> payload{ std::byte{ 0x41 } };
 
-        CHECK_THROWS_AS(decode_add_order_reference(payload), std::runtime_error);
-        CHECK_THROWS_AS(decode_add_order_shares(payload), std::runtime_error);
-        CHECK_THROWS_AS(decode_add_order_side(payload), std::runtime_error);
-        CHECK_THROWS_AS(decode_add_order_price(payload), std::runtime_error);
+        CHECK_THROWS_AS(decode_add_order(payload), std::runtime_error);
     }
 
     SECTION("Unexpected message type")
     {
         constexpr std::array<std::byte, 36> payload{ std::byte{ 0x46 } };
 
-        CHECK_THROWS_AS(decode_add_order_reference(payload), std::runtime_error);
-        CHECK_THROWS_AS(decode_add_order_shares(payload), std::runtime_error);
-        CHECK_THROWS_AS(decode_add_order_side(payload), std::runtime_error);
-        CHECK_THROWS_AS(decode_add_order_price(payload), std::runtime_error);
+        CHECK_THROWS_AS(decode_add_order(payload), std::runtime_error);
     }
 
     SECTION("Unexpected side code")
@@ -332,6 +327,6 @@ TEST_CASE("Add Order decoder rejects invalid payloads", "[ItchDecoder]")
         constexpr std::size_t side_offset{ 19 };
         payload[side_offset] = std::byte{ 0x58 };
 
-        CHECK_THROWS_AS(decode_add_order_side(payload), std::runtime_error);
+        CHECK_THROWS_AS(decode_add_order(payload), std::runtime_error);
     }
 }
