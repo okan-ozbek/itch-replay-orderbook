@@ -81,9 +81,8 @@ void print_symbol_quotes(const ByteBuffer bytes, const std::string_view symbol)
     print_quotes(entry->second.book);
 }
 
-void print_message_counts(const ByteBuffer bytes)
+void print_message_counts(const MessageCounts& counts)
 {
-    const auto counts{ inspect(bytes) };
     const auto total{ std::accumulate(counts.begin(), counts.end(), std::size_t{}) };
     std::cout << std::format("Messages: {}\n", total);
 
@@ -103,6 +102,16 @@ void print_message_counts(const ByteBuffer bytes)
     }
 }
 
+void inspect_file(const char* path)
+{
+    std::ifstream input{ path, std::ios::binary };
+    if (!input) {
+        throw std::runtime_error{ std::format("Could not open '{}'", path) };
+    }
+
+    print_message_counts(inspect(input));
+}
+
 } // namespace
 
 int main(const int argc, char* argv[])
@@ -115,12 +124,15 @@ int main(const int argc, char* argv[])
     }
 
     try {
-        const auto bytes{ read_file(argv[inspect_mode ? 2 : 1]) };
+        if (inspect_mode) {
+            inspect_file(argv[2]);
+            return EXIT_SUCCESS;
+        }
+
+        const auto bytes{ read_file(argv[1]) };
         std::cout << std::format("Read {} bytes\n", bytes.size());
 
-        if (inspect_mode) {
-            print_message_counts(bytes);
-        } else if (argc == 3) {
+        if (argc == 3) {
             print_symbol_quotes(bytes, argv[2]);
         } else {
             Orderbook book{};

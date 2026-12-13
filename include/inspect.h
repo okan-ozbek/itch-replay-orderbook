@@ -4,20 +4,36 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <istream>
 #include <limits>
 
 #include "binary_reader.h"
 
 using MessageCounts = std::array<std::size_t, std::numeric_limits<std::uint8_t>::max() + 1>;
 
-inline MessageCounts inspect(const ByteBuffer bytes)
+namespace itch::detail {
+
+template <typename Input>
+inline MessageCounts count_messages(Input& input)
 {
     MessageCounts counts{};
-    itch::detail::for_each_frame(bytes, [&](const ByteBuffer payload) {
+    for_each_frame(input, [&](const ByteBuffer payload) {
         const auto type{ std::to_integer<std::uint8_t>(payload.front()) };
         ++counts[type];
     });
     return counts;
+}
+
+} // namespace itch::detail
+
+inline MessageCounts inspect(const ByteBuffer bytes)
+{
+    return itch::detail::count_messages(bytes);
+}
+
+inline MessageCounts inspect(std::istream& input)
+{
+    return itch::detail::count_messages(input);
 }
 
 #endif // ITCH_REPLAY_ORDERBOOK_INSPECT_H
