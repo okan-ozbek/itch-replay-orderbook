@@ -12,20 +12,20 @@ int main()
 {
     Orderbook book{};
 
-    book.add(999900, 100, Orderbook::Side::BID);
-    book.add(999800, 200, Orderbook::Side::BID);
-    book.add(999900, 25, Orderbook::Side::BID);
+    book.add({ 100, 999900, 100, Side::BID });
+    book.add({ 101, 999800, 200, Side::BID });
+    book.add({ 102, 999900, 25, Side::BID });
 
-    book.add(1000200, 80, Orderbook::Side::ASK);
-    book.add(1000100, 40, Orderbook::Side::ASK);
+    book.add({ 103, 1000200, 80, Side::ASK });
+    book.add({ 104, 1000100, 40, Side::ASK });
 
     const auto result{
         std::format(
             "BID: {} @ {} | ASK: {} @ {}",
-            book.best(Orderbook::Side::BID).second,
-            book.best(Orderbook::Side::BID).first,
-            book.best(Orderbook::Side::ASK).second,
-            book.best(Orderbook::Side::ASK).first
+            book.best(Side::BID).second,
+            book.best(Side::BID).first,
+            book.best(Side::ASK).second,
+            book.best(Side::ASK).first
         )
     };
 
