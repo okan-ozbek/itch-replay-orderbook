@@ -1,9 +1,12 @@
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
 #include <format>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -15,6 +18,45 @@
 #include "../include/replay.h"
 
 namespace {
+
+struct BookMemory
+{
+    std::size_t live_bytes{};
+    std::size_t peak_bytes{};
+};
+
+thread_local BookMemory book_memory;
+
+template <typename T>
+struct CountingAllocator
+{
+    using value_type = T;
+
+    CountingAllocator() noexcept = default;
+
+    template <typename U>
+    CountingAllocator(const CountingAllocator<U>&) noexcept {}
+
+    [[nodiscard]] T* allocate(const std::size_t count)
+    {
+        auto* allocation{ std::allocator<T>{}.allocate(count) };
+        book_memory.live_bytes += count * sizeof(T);
+        book_memory.peak_bytes = std::max(book_memory.peak_bytes, book_memory.live_bytes);
+        return allocation;
+    }
+
+    void deallocate(T* allocation, const std::size_t count) noexcept
+    {
+        book_memory.live_bytes -= count * sizeof(T);
+        std::allocator<T>{}.deallocate(allocation, count);
+    }
+
+    template <typename U>
+    bool operator==(const CountingAllocator<U>&) const noexcept
+    {
+        return true;
+    }
+};
 
 void print_usage(std::ostream& output)
 {
@@ -28,9 +70,30 @@ void print_help()
 }
 
 template <typename Book>
+std::size_t measure_peak_heap_bytes(const std::span<const itch::OrderEvent> events)
+{
+    book_memory = {};
+
+    {
+        Book book;
+
+        for (const auto& event : events) {
+            itch::apply_order_event(event, book);
+        }
+    }
+
+    if (book_memory.live_bytes != 0) {
+        throw std::logic_error{ "Book memory accounting did not return to zero" };
+    }
+
+    return book_memory.peak_bytes;
+}
+
+template <typename Book>
 void benchmark_book_updates(
     benchmark::State& state,
-    const std::span<const itch::OrderEvent> events
+    const std::span<const itch::OrderEvent> events,
+    const std::size_t peak_book_bytes
 )
 {
     std::optional<Book> book;
@@ -48,6 +111,18 @@ void benchmark_book_updates(
     }
 
     state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(events.size()));
+    state.counters["peak_book_bytes"] = static_cast<double>(peak_book_bytes);
+}
+
+template <typename Book, typename CountingBook>
+void register_book_benchmark(const char* name, const std::span<const itch::OrderEvent> events)
+{
+    // Measure allocations in a separate replay so the timed book can use the standard allocator.
+    const auto peak_book_bytes{ sizeof(Book) + measure_peak_heap_bytes<CountingBook>(events) };
+
+    benchmark::RegisterBenchmark(name, benchmark_book_updates<Book>, events, peak_book_bytes)
+        ->UseRealTime()
+        ->Unit(benchmark::kMillisecond);
 }
 
 } // namespace
@@ -81,22 +156,24 @@ int main(int argc, char* argv[])
         benchmark::AddCustomContext("capture", argv[1]);
         benchmark::AddCustomContext("symbol", argv[2]);
         benchmark::AddCustomContext("order_updates", std::to_string(events.size()));
+        benchmark::AddCustomContext("ladder_min_price", std::to_string(itch::detail::ladder_min_price));
+        benchmark::AddCustomContext("ladder_max_price", std::to_string(itch::detail::ladder_max_price));
+        benchmark::AddCustomContext("ladder_tick_size", std::to_string(itch::detail::ladder_tick_size));
 
-        benchmark::RegisterBenchmark(
+        register_book_benchmark<Orderbook, itch::detail::MapBook<CountingAllocator>>(
             "book_updates/map",
-            benchmark_book_updates<Orderbook>,
             std::span{ events }
-        )
-            ->UseRealTime()
-            ->Unit(benchmark::kMillisecond);
+        );
 
-        benchmark::RegisterBenchmark(
+        register_book_benchmark<SortedVectorOrderbook, itch::detail::SortedVectorBook<CountingAllocator>>(
             "book_updates/sorted-vector",
-            benchmark_book_updates<SortedVectorOrderbook>,
             std::span{ events }
-        )
-            ->UseRealTime()
-            ->Unit(benchmark::kMillisecond);
+        );
+
+        register_book_benchmark<PriceLadderOrderbook, itch::detail::PriceLadderBook<CountingAllocator>>(
+            "book_updates/price-ladder",
+            std::span{ events }
+        );
 
         const auto benchmarks_run{ benchmark::RunSpecifiedBenchmarks() };
         benchmark::Shutdown();

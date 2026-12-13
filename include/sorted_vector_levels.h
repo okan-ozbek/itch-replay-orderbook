@@ -2,6 +2,7 @@
 #define ITCH_REPLAY_ORDERBOOK_SORTED_VECTOR_LEVELS_H
 
 #include <algorithm>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -9,12 +10,12 @@
 
 namespace itch::detail {
 
-template <typename Orders>
+template <typename Orders, template <typename> typename Allocator = std::allocator>
 class SortedVectorLevels
 {
 public:
     using ValueType = std::pair<Price, Orders>;
-    using Iterator = std::vector<ValueType>::iterator;
+    using Iterator = typename std::vector<ValueType, Allocator<ValueType>>::iterator;
 
     std::pair<Iterator, bool> try_emplace(const Price price)
     {
@@ -49,7 +50,7 @@ public:
         return m_levels.begin();
     }
 
-    Iterator end() const
+    Iterator end()
     {
         return m_levels.end();
     }
@@ -60,12 +61,12 @@ public:
     }
 
 private:
-    Iterator lower_bound(const Price price) const
+    Iterator lower_bound(const Price price)
     {
         return std::ranges::lower_bound(m_levels, price, {}, &ValueType::first);
     }
 
-    std::vector<ValueType> m_levels;
+    std::vector<ValueType, Allocator<ValueType>> m_levels;
 };
 
 } // namespace itch::detail

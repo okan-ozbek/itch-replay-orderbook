@@ -36,10 +36,10 @@ Enter Nasdaq feed times in Eastern time as `HH:MM` or `HH:MM:SS`. Each checkpoin
 
 Share the order-ID index, decoded events, and output format. Compare each alternative with the map after every event on small test traces and at checkpoints on real data.
 
-The replay CLI defaults to the map book. Use `--book sorted-vector` on a symbol replay to select the vector book. Both books use the same order-ID index and order rules.
+The replay CLI defaults to the map book. Use `--book sorted-vector` or `--book price-ladder` on a symbol replay to select another book. All three use the same order-ID index and order rules. The ladder uses one-cent slots from $0 through $500 on each side. Its ordered fallback handles prices outside the range and prices between slots.
 
 ```sh
-itch_replay data/itch/12302019.NASDAQ_ITCH50 AAPL --book sorted-vector --at 10:00 --at 12:00
+itch_replay data/itch/12302019.NASDAQ_ITCH50 AAPL --book price-ladder --at 10:00 --at 12:00
 ```
 
 **Done when** all three agree on displayed orders, price-level quantities, and best bid and ask.
@@ -52,7 +52,7 @@ Use repeated Release runs on the same machine. Compare real session windows and 
 
 **Done when** someone can clone the repository, run the tests and fixture demo, and reproduce the three-way comparison.
 
-### Compare map and sorted-vector book updates
+### Compare all three books on AAPL
 
 Enable the optional Google Benchmark target in a Release build.
 
@@ -64,7 +64,9 @@ cmake --build build-benchmarks --config Release --target itch_replay_bench
 Run the benchmark from the repository root with the extracted capture and a symbol. Use `build-benchmarks/Release/` for the executable when using a multi-configuration generator such as Visual Studio.
 
 ```sh
-build-benchmarks/itch_replay_bench data/itch/12302019.NASDAQ_ITCH50 AAPL --benchmark_repetitions=5 --benchmark_min_time=1s --benchmark_enable_random_interleaving=true --benchmark_out=data/itch/map-vs-sorted-vector.json --benchmark_out_format=json
+build-benchmarks/itch_replay_bench data/itch/12302019.NASDAQ_ITCH50 AAPL --benchmark_repetitions=5 --benchmark_min_time=1s --benchmark_enable_random_interleaving=true --benchmark_out=data/itch/map-vs-sorted-vector-vs-price-ladder.json --benchmark_out_format=json
 ```
 
-The benchmark decodes the chosen symbol's ITCH messages into order events once before timing. Each iteration starts with an empty book and applies the same sequence of events. Both books use the same thread, and interleaving mixes their repetitions. Compare the median `items_per_second` for each book. File reads, decoding, book construction and destruction, and quote printing are outside the timed loop. Use `--benchmark_filter=book_updates/map` to run the map by itself.
+The benchmark decodes the chosen symbol's ITCH messages into order events once before timing. Each iteration starts with an empty book and applies the same sequence of events. Each run uses one thread, and interleaving mixes the repetitions. Compare the median `items_per_second` for each book. File reads, decoding, book construction and destruction, and quote printing are outside the timed loop. Use `--benchmark_filter=book_updates/map` to time the map by itself.
+
+`peak_book_bytes` combines the size of the book object with the maximum live heap bytes requested by its containers and order-ID index. A separate untimed replay measures the allocations for each book. The shared decoded events, allocator overhead, and the rest of the process are outside that measurement.

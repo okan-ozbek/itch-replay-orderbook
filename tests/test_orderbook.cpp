@@ -212,7 +212,7 @@ TEST_CASE("Orderbook::replace() transfers the order to a new reference", "[Order
     }
 }
 
-TEST_CASE("Sorted-vector and map books agree after every order event", "[Orderbook]")
+TEST_CASE("All three books agree after every order event", "[Orderbook]")
 {
     constexpr std::array<itch::OrderEvent, 20> events{
         Order{ 101, 100, 100, Side::BID },
@@ -239,6 +239,7 @@ TEST_CASE("Sorted-vector and map books agree after every order event", "[Orderbo
 
     Orderbook map;
     SortedVectorOrderbook sorted_vector;
+    PriceLadderOrderbook ladder;
 
     const auto order_fields = [](const Order& order) {
         return std::tie(order.id, order.quantity, order.price, order.side);
@@ -248,16 +249,59 @@ TEST_CASE("Sorted-vector and map books agree after every order event", "[Orderbo
         CAPTURE(index);
         itch::apply_order_event(events[index], map);
         itch::apply_order_event(events[index], sorted_vector);
+        itch::apply_order_event(events[index], ladder);
 
         CHECK(sorted_vector.best(Side::BID) == map.best(Side::BID));
         CHECK(sorted_vector.best(Side::ASK) == map.best(Side::ASK));
+        CHECK(ladder.best(Side::BID) == map.best(Side::BID));
+        CHECK(ladder.best(Side::ASK) == map.best(Side::ASK));
 
         for (Price price{ 96 }; price <= 112; ++price) {
             CAPTURE(price);
             CHECK(std::ranges::equal(sorted_vector.find(price), map.find(price), {}, order_fields, order_fields));
+            CHECK(std::ranges::equal(ladder.find(price), map.find(price), {}, order_fields, order_fields));
         }
     }
 
     CHECK_FALSE(sorted_vector.best(Side::BID).has_value());
     CHECK_FALSE(sorted_vector.best(Side::ASK).has_value());
+}
+
+TEST_CASE("The price ladder keeps the best quotes across bitmap words and its ordered fallback", "[Orderbook]")
+{
+    constexpr std::array<itch::OrderEvent, 18> events{
+        Order{ 1, 50, 0, Side::BID },
+        Order{ 2, 60, 6300, Side::BID },
+        Order{ 3, 70, 6400, Side::BID },
+        Order{ 4, 80, 6401, Side::BID },
+        Order{ 5, 90, 12900, Side::BID },
+        Order{ 6, 40, 12901, Side::ASK },
+        Order{ 7, 45, 13000, Side::ASK },
+        Order{ 8, 55, 5'000'000, Side::ASK },
+        Order{ 9, 65, 5'000'100, Side::ASK },
+        itch::OrderDeleted{ 5 },
+        itch::OrderDeleted{ 4 },
+        OrderReplacement{ 3, 10, 25, 6450 },
+        itch::OrderDeleted{ 10 },
+        itch::OrderDeleted{ 6 },
+        itch::OrderDeleted{ 7 },
+        itch::OrderExecuted{ { 8, 55 } },
+        itch::OrderDeleted{ 9 },
+        itch::OrderDeleted{ 2 }
+    };
+
+    Orderbook map;
+    PriceLadderOrderbook ladder;
+
+    for (std::size_t index{}; index < events.size(); ++index) {
+        CAPTURE(index);
+        itch::apply_order_event(events[index], map);
+        itch::apply_order_event(events[index], ladder);
+
+        CHECK(ladder.best(Side::BID) == map.best(Side::BID));
+        CHECK(ladder.best(Side::ASK) == map.best(Side::ASK));
+    }
+
+    CHECK((ladder.best(Side::BID) == BestQuote{ { 0, 50 } }));
+    CHECK_FALSE(ladder.best(Side::ASK).has_value());
 }

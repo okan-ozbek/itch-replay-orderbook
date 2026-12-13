@@ -8,7 +8,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <map>
+#include <functional>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <unordered_map>
@@ -16,6 +17,7 @@
 #include <vector>
 
 #include "order_types.h"
+#include "price_ladder_levels.h"
 #include "sorted_vector_levels.h"
 
 using Quantity = std::uint32_t;
@@ -48,7 +50,22 @@ using Orders = std::vector<Order>;
 
 namespace itch::detail {
 
-template <typename PriceLevels>
+template <template <typename> typename Allocator>
+using BookOrders = std::vector<Order, Allocator<Order>>;
+
+template <typename Levels>
+auto best_price_level(const Levels& levels, const Side side)
+{
+    return levels.empty() ? nullptr : (side == Side::BID ? &*levels.rbegin() : &*levels.begin());
+}
+
+template <typename LevelOrders, template <typename> typename Allocator>
+const auto* best_price_level(const PriceLadderLevels<LevelOrders, Allocator>& levels, const Side side)
+{
+    return levels.best_level(side);
+}
+
+template <typename PriceLevels, template <typename> typename Allocator = std::allocator>
 class BasicOrderbook
 {
 public:
@@ -103,18 +120,18 @@ public:
 
     BestQuote best(const Side side) const
     {
-        if (side == Side::BID && !m_bids.empty()) {
-            return quote_at(*m_bids.rbegin());
+        if (side == Side::BID) {
+            return best_at(m_bids, side);
         }
 
-        if (side == Side::ASK && !m_asks.empty()) {
-            return quote_at(*m_asks.begin());
+        if (side == Side::ASK) {
+            return best_at(m_asks, side);
         }
 
         return std::nullopt;
     }
 
-    Orders find(const Price price)
+    BookOrders<Allocator> find(const Price price)
     {
         if (const auto bid{ m_bids.find(price) }; bid != m_bids.end()) {
             return bid->second;
@@ -128,7 +145,13 @@ public:
     }
 
 private:
-    using OrderIndex = std::unordered_map<OrderReference, Order>;
+    using OrderIndex = std::unordered_map<
+        OrderReference,
+        Order,
+        std::hash<OrderReference>,
+        std::equal_to<OrderReference>,
+        Allocator<std::pair<const OrderReference, Order>>
+    >;
 
     PriceLevels* levels_for(const Side side)
     {
@@ -142,14 +165,19 @@ private:
         return nullptr;
     }
 
-    static std::pair<Price, Quantity> quote_at(const typename PriceLevels::value_type& level)
+    static BestQuote best_at(const PriceLevels& levels, const Side side)
     {
-        const auto& [price, orders]{ level };
+        const auto* level{ best_price_level(levels, side) };
+        if (!level) {
+            return std::nullopt;
+        }
+
+        const auto& [price, orders]{ *level };
         std::size_t total{};
         for (const auto& order : orders) {
             total += order.quantity;
         }
-        return { price, static_cast<Quantity>(total) };
+        return std::pair{ price, static_cast<Quantity>(total) };
     }
 
     void add_at_level(PriceLevels& levels, const Order& order)
@@ -224,9 +252,19 @@ private:
     OrderIndex m_table{};
 };
 
+template <template <typename> typename Allocator>
+using MapBook = BasicOrderbook<MapLevels<BookOrders<Allocator>, Allocator>, Allocator>;
+
+template <template <typename> typename Allocator>
+using SortedVectorBook = BasicOrderbook<SortedVectorLevels<BookOrders<Allocator>, Allocator>, Allocator>;
+
+template <template <typename> typename Allocator>
+using PriceLadderBook = BasicOrderbook<PriceLadderLevels<BookOrders<Allocator>, Allocator>, Allocator>;
+
 } // namespace itch::detail
 
-using Orderbook = itch::detail::BasicOrderbook<std::map<Price, Orders>>;
-using SortedVectorOrderbook = itch::detail::BasicOrderbook<itch::detail::SortedVectorLevels<Orders>>;
+using Orderbook = itch::detail::MapBook<std::allocator>;
+using SortedVectorOrderbook = itch::detail::SortedVectorBook<std::allocator>;
+using PriceLadderOrderbook = itch::detail::PriceLadderBook<std::allocator>;
 
 #endif //ITCH_REPLAY_ORDERBOOK_ORDERBOOK_H
