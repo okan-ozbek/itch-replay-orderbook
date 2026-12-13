@@ -56,6 +56,24 @@ constexpr auto make_execute_order_payload()
     return payload;
 }
 
+constexpr auto make_add_execute_frames()
+{
+    constexpr auto add_order{ make_add_order_payload() };
+    constexpr auto execute_order{ make_execute_order_payload() };
+    constexpr std::array add_prefix{ std::byte{ 0x00 }, std::byte{ 0x24 } };
+    constexpr std::array execute_prefix{ std::byte{ 0x00 }, std::byte{ 0x1F } };
+    constexpr auto add_frame_size{ add_prefix.size() + add_order.size() };
+    constexpr auto execute_frame_size{ execute_prefix.size() + execute_order.size() };
+    std::array<std::byte, add_frame_size + execute_frame_size> frames{};
+
+    auto write_position{ std::ranges::copy(add_prefix, frames.begin()).out };
+    write_position = std::ranges::copy(add_order, write_position).out;
+    write_position = std::ranges::copy(execute_prefix, write_position).out;
+    std::ranges::copy(execute_order, write_position);
+
+    return frames;
+}
+
 } // namespace
 
 TEST_CASE("Add Order decoder reads the fields needed by the order book", "[ItchDecoder]")
@@ -83,18 +101,7 @@ TEST_CASE("Order Executed decoder reads the order reference and executed shares"
 
 TEST_CASE("A framed Add Order followed by Order Executed reduces the best bid", "[Replay]")
 {
-    constexpr auto add_order{ make_add_order_payload() };
-    constexpr auto execute_order{ make_execute_order_payload() };
-    constexpr std::array add_prefix{ std::byte{ 0x00 }, std::byte{ 0x24 } };
-    constexpr std::array execute_prefix{ std::byte{ 0x00 }, std::byte{ 0x1F } };
-    constexpr auto add_frame_size{ add_prefix.size() + add_order.size() };
-    constexpr auto execute_frame_size{ execute_prefix.size() + execute_order.size() };
-    std::array<std::byte, add_frame_size + execute_frame_size> frames{};
-
-    auto write_position{ std::ranges::copy(add_prefix, frames.begin()).out };
-    write_position = std::ranges::copy(add_order, write_position).out;
-    write_position = std::ranges::copy(execute_prefix, write_position).out;
-    std::ranges::copy(execute_order, write_position);
+    constexpr auto frames{ make_add_execute_frames() };
 
     Orderbook book{};
     replay(frames, book);
@@ -103,6 +110,36 @@ TEST_CASE("A framed Add Order followed by Order Executed reduces the best bid", 
     REQUIRE(bid.has_value());
     CHECK(bid->first == 999900);
     CHECK(bid->second == 70);
+    CHECK_FALSE(book.best(Side::ASK).has_value());
+}
+
+TEST_CASE("A framed Order Cancel reduces the best bid after an execution", "[Replay]")
+{
+    constexpr auto add_execute_frames{ make_add_execute_frames() };
+    constexpr std::array cancel_prefix{ std::byte{ 0x00 }, std::byte{ 0x17 } };
+
+    std::array<std::byte, 23> cancel_order{ std::byte{ 0x58 } };
+    constexpr std::size_t order_reference_offset{ 11 };
+    std::ranges::copy(order_reference_bytes, cancel_order.begin() + order_reference_offset);
+
+    constexpr std::size_t canceled_shares_offset{ 19 };
+    constexpr std::array canceled_shares{
+        std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x14 }
+    };
+    std::ranges::copy(canceled_shares, cancel_order.begin() + canceled_shares_offset);
+
+    std::array<std::byte, add_execute_frames.size() + cancel_prefix.size() + cancel_order.size()> frames{};
+    auto write_position{ std::ranges::copy(add_execute_frames, frames.begin()).out };
+    write_position = std::ranges::copy(cancel_prefix, write_position).out;
+    std::ranges::copy(cancel_order, write_position);
+
+    Orderbook book{};
+    replay(frames, book);
+
+    const auto bid{ book.best(Side::BID) };
+    REQUIRE(bid.has_value());
+    CHECK(bid->first == 999900);
+    CHECK(bid->second == 50);
     CHECK_FALSE(book.best(Side::ASK).has_value());
 }
 
