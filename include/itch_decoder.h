@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 #include "byte_buffer.h"
+#include "order_types.h"
 
 using OrderReference = std::uint64_t;
 using ShareQuantity = std::uint32_t;
@@ -59,6 +60,33 @@ inline ShareQuantity decode_add_order_shares(const ByteBuffer payload)
     itch::detail::validate_add_order(payload);
     const auto shares_bytes{ payload.subspan(shares_offset, shares_size) };
     return static_cast<ShareQuantity>(itch::detail::read_big_endian(shares_bytes));
+}
+
+inline Side decode_add_order_side(const ByteBuffer payload)
+{
+    constexpr std::size_t side_offset{ 19 };
+    constexpr std::byte buy_indicator{ 0x42 };  // ASCII 'B'
+    constexpr std::byte sell_indicator{ 0x53 }; // ASCII 'S'
+
+    itch::detail::validate_add_order(payload);
+    switch (payload[side_offset]) {
+    case buy_indicator:
+        return Side::BID;
+    case sell_indicator:
+        return Side::ASK;
+    default:
+        throw std::runtime_error{ "Invalid ITCH Add Order side" };
+    }
+}
+
+inline Price decode_add_order_price(const ByteBuffer payload)
+{
+    constexpr std::size_t price_offset{ 32 };
+    constexpr std::size_t price_size{ 4 };
+
+    itch::detail::validate_add_order(payload);
+    const auto price_bytes{ payload.subspan(price_offset, price_size) };
+    return static_cast<Price>(itch::detail::read_big_endian(price_bytes));
 }
 
 #endif // ITCH_REPLAY_ORDERBOOK_ITCH_DECODER_H

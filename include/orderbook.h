@@ -15,15 +15,10 @@
 #include <utility>
 #include <vector>
 
+#include "order_types.h"
+
 using Id = std::uint32_t;
 using Quantity = std::uint32_t;
-using Price = std::uint32_t;
-
-enum class Side : std::uint8_t
-{
-    BID,
-    ASK,
-};
 
 struct Order
 {
