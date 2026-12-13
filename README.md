@@ -6,7 +6,7 @@ A C++23 tool that replays a Nasdaq TotalView-ITCH 5.0 capture, rebuilds one symb
 
 ## Architecture
 
-![Replay pipeline from the ITCH capture through framing, symbol filtering, and decoding to the order book.](docs/replay-architecture.svg)
+![Sequence diagram showing the capture being read in order, filtered by symbol, decoded, and applied to the order book before returning the final best bid and ask.](docs/replay-sequence.svg)
 
 One thread applies updates in feed order using exact integer prices. Replay starts at the beginning so earlier orders are present at later checkpoints. With `--reader read-ahead`, a second thread fills one 4 MiB buffer while replay consumes the other.
 

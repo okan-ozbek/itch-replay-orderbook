@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="470" viewBox="0 0 900 470" role="img" aria-labelledby="title description">
+  <title id="title">ITCH replay sequence</title>
+  <desc id="description">The frame reader reads the ITCH capture from the start. In feed order, replay filters messages to one symbol, decodes the selected order messages, and applies the events. The order book returns its final best bid and ask.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 L8 4 L0 8 Z" fill="#526277"/>
+    </marker>
+  </defs>
+  <rect width="100%" height="100%" rx="8" fill="#ffffff"/>
+  <g font-family="Arial, system-ui, sans-serif" fill="#172337">
+    <text x="34" y="39" font-size="24" font-weight="700">ITCH replay sequence</text>
+
+    <g fill="none" stroke="#dde4ec" stroke-width="1.3">
+      <path d="M103 96 V416 M277 96 V416 M450 96 V416 M624 96 V416 M798 96 V416"/>
+      <rect x="32" y="140" width="834" height="223" rx="5"/>
+      <rect x="391" y="243" width="451" height="108" rx="5"/>
+    </g>
+    <g id="participants">
+      <rect x="32" y="60" width="142" height="36" rx="5" fill="#eef2f7"/>
+      <rect x="206" y="60" width="142" height="36" rx="5" fill="#8DA5DF"/>
+      <rect x="379" y="60" width="142" height="36" rx="5" fill="#E2A383"/>
+      <rect x="553" y="60" width="142" height="36" rx="5" fill="#B195D4"/>
+      <rect x="727" y="60" width="142" height="36" rx="5" fill="#6EB59F"/>
+      <g font-size="14" font-weight="700" text-anchor="middle">
+        <text x="103" y="83">ITCH capture</text>
+        <text x="277" y="83">Frame reader</text>
+        <text x="450" y="83">Symbol replay</text>
+        <text x="624" y="83">ITCH decoder</text>
+        <text x="798" y="83">Order book</text>
+      </g>
+    </g>
+    <use href="#participants" transform="translate(0 356)" aria-hidden="true"/>
+
+    <rect x="33" y="141" width="151" height="23" rx="4" fill="#eef2f7"/>
+    <rect x="392" y="244" width="158" height="22" rx="4" fill="#eef2f7"/>
+    <g font-size="12" font-weight="700">
+      <text x="44" y="157">Frames in feed order</text>
+      <text x="403" y="259">Selected order update</text>
+    </g>
+
+    <g fill="none" stroke="#526277" stroke-width="1.5">
+      <path d="M275 124 H106" marker-end="url(#arrow)"/>
+      <path d="M279 191 H447" marker-end="url(#arrow)"/>
+      <path d="M452 210 H482 V228 H453" marker-end="url(#arrow)"/>
+      <path d="M452 284 H621" marker-end="url(#arrow)"/>
+      <path d="M622 312 H453" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+      <path d="M452 340 H795" marker-end="url(#arrow)"/>
+      <path d="M796 399 H453" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+    </g>
+    <g font-size="13" text-anchor="middle">
+      <text x="190" y="116">Read from the start</text>
+      <text x="364" y="183">Deliver next frame</text>
+      <text x="539" y="220">Filter by symbol</text>
+      <text x="537" y="276">Decode message</text>
+      <text x="537" y="304">Return order event</text>
+      <text x="624" y="332" paint-order="stroke" stroke="#ffffff" stroke-width="5">Apply order event</text>
+      <text x="624" y="391" paint-order="stroke" stroke="#ffffff" stroke-width="5">Return final best bid and ask</text>
+    </g>
+  </g>
+</svg>
