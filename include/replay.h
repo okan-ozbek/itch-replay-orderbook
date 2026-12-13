@@ -23,21 +23,21 @@ namespace itch::detail {
 inline void apply_order_message(const ByteBuffer payload, Orderbook& book)
 {
     switch (payload.front()) {
-    case itch::add_order_type:
-    case itch::attributed_add_order_type: {
-        const auto order{ decode_add_order(payload) };
+    case add_order_type:
+    case attributed_add_order_type: {
+        const auto [reference, shares, price, side]{ decode_add_order(payload) };
         book.add({
-            .id = order.reference,
-            .quantity = order.shares,
-            .price = order.price,
-            .side = order.side,
+            .id = reference,
+            .quantity = shares,
+            .price = price,
+            .side = side,
         });
         break;
     }
-    case itch::delete_order_type:
+    case delete_order_type:
         book.remove(decode_delete_order_reference(payload));
         break;
-    case itch::execute_order_type: {
+    case execute_order_type: {
         const auto [reference, shares]{ decode_execute_order(payload) };
         book.execute(reference, shares);
         break;
@@ -47,17 +47,17 @@ inline void apply_order_message(const ByteBuffer payload, Orderbook& book)
         book.execute(execution.reference, execution.shares);
         break;
     }
-    case itch::replace_order_type: {
-        const auto replacement{ decode_replace_order(payload) };
+    case replace_order_type: {
+        const auto [old_reference, new_reference, shares, price]{ decode_replace_order(payload) };
         book.replace(
-            replacement.old_reference,
-            replacement.new_reference,
-            replacement.shares,
-            replacement.price
+            old_reference,
+            new_reference,
+            shares,
+            price
         );
         break;
     }
-    case itch::cancel_order_type: {
+    case cancel_order_type: {
         const auto [reference, shares]{ decode_cancel_order(payload) };
         book.cancel(reference, shares);
         break;
@@ -70,19 +70,13 @@ inline void apply_order_message(const ByteBuffer payload, Orderbook& book)
 template <typename Apply>
 inline void replay_frames(const ByteBuffer bytes, Apply apply)
 {
-    std::size_t offset{};
-    while (offset < bytes.size()) {
-        const auto payload{ read_frame(bytes, offset) };
-        if (payload.empty()) {
-            return;
-        }
-
+    for_each_frame(bytes, [&](const ByteBuffer payload) {
         if (payload.front() == itch::system_event_type) {
             validate_system_event(payload);
         } else {
             apply(payload);
         }
-    }
+    });
 }
 
 } // namespace itch::detail

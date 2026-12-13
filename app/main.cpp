@@ -9,11 +9,13 @@
 #include <format>
 #include <fstream>
 #include <iostream>
+#include <numeric>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "../include/inspect.h"
 #include "../include/replay.h"
 
 namespace {
@@ -79,20 +81,46 @@ void print_symbol_quotes(const ByteBuffer bytes, const std::string_view symbol)
     print_quotes(entry->second.book);
 }
 
+void print_message_counts(const ByteBuffer bytes)
+{
+    const auto counts{ inspect(bytes) };
+    const auto total{ std::accumulate(counts.begin(), counts.end(), std::size_t{}) };
+    std::cout << std::format("Messages: {}\n", total);
+
+    constexpr std::size_t first_visible_ascii{ 0x21 };
+    constexpr std::size_t last_visible_ascii{ 0x7E };
+    for (std::size_t type{}; type < counts.size(); ++type) {
+        const auto count{ counts[type] };
+        if (count == 0) {
+            continue;
+        }
+
+        if (type >= first_visible_ascii && type <= last_visible_ascii) {
+            std::cout << std::format("{}: {}\n", static_cast<char>(type), count);
+        } else {
+            std::cout << std::format("0x{:02X}: {}\n", type, count);
+        }
+    }
+}
+
 } // namespace
 
 int main(const int argc, char* argv[])
 {
-    if (argc != 2 && argc != 3) {
-        std::cerr << "Usage: itch_replay <itch-file> [symbol]\n";
+    const bool inspect_mode{ argc > 1 && std::string_view{ argv[1] } == "--inspect" };
+    if ((argc != 2 && argc != 3) || (inspect_mode && argc != 3)) {
+        std::cerr << "Usage: itch_replay <itch-file> [symbol]\n"
+                     "       itch_replay --inspect <itch-file>\n";
         return EXIT_FAILURE;
     }
 
     try {
-        const auto bytes{ read_file(argv[1]) };
+        const auto bytes{ read_file(argv[inspect_mode ? 2 : 1]) };
         std::cout << std::format("Read {} bytes\n", bytes.size());
 
-        if (argc == 3) {
+        if (inspect_mode) {
+            print_message_counts(bytes);
+        } else if (argc == 3) {
             print_symbol_quotes(bytes, argv[2]);
         } else {
             Orderbook book{};
@@ -100,7 +128,7 @@ int main(const int argc, char* argv[])
             print_quotes(book);
         }
     } catch (const std::exception& error) {
-        std::cerr << std::format("Replay failed: {}\n", error.what());
+        std::cerr << std::format("{} failed: {}\n", inspect_mode ? "Inspection" : "Replay", error.what());
 
         return EXIT_FAILURE;
     }

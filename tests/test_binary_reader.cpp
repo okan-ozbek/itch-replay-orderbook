@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "../include/binary_reader.h"
+#include "../include/inspect.h"
 
 TEST_CASE("read_frame reads consecutive payloads", "[BinaryReader]")
 {
@@ -61,4 +62,22 @@ TEST_CASE("read_frame leaves the offset unchanged on truncated input", "[BinaryR
         REQUIRE_THROWS_AS(read_frame(bytes, offset), std::runtime_error);
         CHECK(offset == 1);
     }
+}
+
+TEST_CASE("inspect counts unknown types and stops at the end marker", "[Inspect]")
+{
+    constexpr std::array bytes{
+        std::byte{ 0x00 }, std::byte{ 0x02 }, std::byte{ 0x41 }, std::byte{ 0x43 },
+        std::byte{ 0x00 }, std::byte{ 0x01 }, std::byte{ 0xFF },
+        std::byte{ 0x00 }, std::byte{ 0x01 }, std::byte{ 0x41 },
+        std::byte{ 0x00 }, std::byte{ 0x00 },
+        std::byte{ 0x00 }, std::byte{ 0x01 }, std::byte{ 0x45 }
+    };
+
+    const auto counts{ inspect(bytes) };
+    CHECK(counts[0x41] == 2);
+    CHECK(counts[0xFF] == 1);
+    CHECK(counts[0x43] == 0);
+    CHECK(counts[0x45] == 0);
+    CHECK(counts[0x00] == 0);
 }

@@ -30,4 +30,22 @@ inline ByteBuffer read_frame(const ByteBuffer bytes, std::size_t& offset)
     return bytes.subspan(payload_start, payload_length);
 }
 
+namespace itch::detail {
+
+template <typename Visitor>
+inline void for_each_frame(const ByteBuffer bytes, Visitor visit)
+{
+    std::size_t offset{};
+    while (offset < bytes.size()) {
+        const auto payload{ read_frame(bytes, offset) };
+        if (payload.empty()) {
+            return;
+        }
+
+        visit(payload);
+    }
+}
+
+} // namespace itch::detail
+
 #endif // ITCH_REPLAY_ORDERBOOK_BINARY_READER_H
