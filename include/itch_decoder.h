@@ -10,11 +10,17 @@
 
 using ShareQuantity = std::uint32_t;
 
+namespace itch {
+
+inline constexpr std::byte add_order_type{ 0x41 };
+inline constexpr std::byte execute_order_type{ 0x45 };
+
+} // namespace itch
+
 namespace itch::detail {
 
 inline void validate_add_order(const ByteBuffer payload)
 {
-    constexpr std::byte add_order_type{ 0x41 };
     constexpr std::size_t add_order_size{ 36 };
 
     if (payload.size() != add_order_size) {
@@ -28,7 +34,6 @@ inline void validate_add_order(const ByteBuffer payload)
 
 inline void validate_execute_order(const ByteBuffer payload)
 {
-    constexpr std::byte execute_order_type{ 0x45 };
     constexpr std::size_t execute_order_size{ 31 };
 
     if (payload.size() != execute_order_size) {

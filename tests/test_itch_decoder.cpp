@@ -6,9 +6,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "../include/binary_reader.h"
 #include "../include/itch_decoder.h"
 #include "../include/orderbook.h"
+#include "../include/replay.h"
 
 namespace {
 
@@ -96,35 +96,32 @@ TEST_CASE("A framed Add Order followed by Order Executed reduces the best bid", 
     write_position = std::ranges::copy(execute_prefix, write_position).out;
     std::ranges::copy(execute_order, write_position);
 
-    std::size_t offset{};
-    const auto add_payload{ read_frame(frames, offset) };
-    CHECK(offset == add_frame_size);
-
     Orderbook book{};
-    book.add({
-        .id = decode_add_order_reference(add_payload),
-        .quantity = decode_add_order_shares(add_payload),
-        .price = decode_add_order_price(add_payload),
-        .side = decode_add_order_side(add_payload),
-    });
+    replay(frames, book);
 
-    const auto initial_bid{ book.best(Side::BID) };
-    REQUIRE(initial_bid.has_value());
-    CHECK(initial_bid->first == 999900);
-    CHECK(initial_bid->second == 100);
-
-    const auto execute_payload{ read_frame(frames, offset) };
-    book.execute(
-        decode_execute_order_reference(execute_payload),
-        decode_execute_order_shares(execute_payload)
-    );
-
-    const auto updated_bid{ book.best(Side::BID) };
-    REQUIRE(updated_bid.has_value());
-    CHECK(updated_bid->first == 999900);
-    CHECK(updated_bid->second == 70);
+    const auto bid{ book.best(Side::BID) };
+    REQUIRE(bid.has_value());
+    CHECK(bid->first == 999900);
+    CHECK(bid->second == 70);
     CHECK_FALSE(book.best(Side::ASK).has_value());
-    CHECK(offset == frames.size());
+}
+
+TEST_CASE("Replay stops at a zero-length frame", "[Replay]")
+{
+    constexpr std::array end_marker{ std::byte{ 0x00 }, std::byte{ 0x00 } };
+    Orderbook book{};
+
+    REQUIRE_NOTHROW(replay(end_marker, book));
+    CHECK_FALSE(book.best(Side::BID).has_value());
+    CHECK_FALSE(book.best(Side::ASK).has_value());
+}
+
+TEST_CASE("Replay rejects an unsupported ITCH message type", "[Replay]")
+{
+    constexpr std::array frame{ std::byte{ 0x00 }, std::byte{ 0x01 }, std::byte{ 0x5A } };
+    Orderbook book{};
+
+    REQUIRE_THROWS_AS(replay(frame, book), std::runtime_error);
 }
 
 TEST_CASE("Add Order decoder rejects invalid payloads", "[ItchDecoder]")
