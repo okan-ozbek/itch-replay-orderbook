@@ -32,6 +32,12 @@ inline void replay(const ByteBuffer bytes, Orderbook& book)
                 decode_execute_order_shares(payload)
             );
             break;
+            case itch::cancel_order_type:
+            book.cancel(
+                decode_cancel_order_reference(payload),
+                decode_cancel_order_shares(payload)
+            );
+            break;
         default:
             throw std::runtime_error{ "Unsupported ITCH message type in replay" };
         }

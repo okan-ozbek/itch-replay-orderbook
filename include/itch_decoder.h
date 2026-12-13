@@ -14,6 +14,7 @@ namespace itch {
 
 inline constexpr std::byte add_order_type{ 0x41 };
 inline constexpr std::byte execute_order_type{ 0x45 };
+inline constexpr std::byte cancel_order_type{ 0x58 };
 
 } // namespace itch
 
@@ -47,7 +48,7 @@ inline void validate_cancel_order(const ByteBuffer payload)
         throw std::runtime_error{ "Invalid ITCH Cancel Order payload size" };
     }
 
-    if (payload.front() != std::byte{ 0xA }) {
+    if (payload.front() != cancel_order_type) {
         throw std::runtime_error{ "Expected an ITCH Cancel Order (F) message" };
     }
 }
