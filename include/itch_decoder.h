@@ -26,6 +26,20 @@ inline void validate_add_order(const ByteBuffer payload)
     }
 }
 
+inline void validate_execute_order(const ByteBuffer payload)
+{
+    constexpr std::byte execute_order_type{ 0x45 };
+    constexpr std::size_t execute_order_size{ 31 };
+
+    if (payload.size() != execute_order_size) {
+        throw std::runtime_error{ "Invalid ITCH Execute Order payload size" };
+    }
+
+    if (payload.front() != execute_order_type) {
+        throw std::runtime_error{ "Expected an ITCH Execute Order (E) message" };
+    }
+}
+
 inline std::uint64_t read_big_endian(const ByteBuffer field)
 {
     std::uint64_t value{};
@@ -92,6 +106,30 @@ inline Price decode_add_order_price(const ByteBuffer payload)
 
     const auto price_bytes{ payload.subspan(price_offset, price_size) };
     return static_cast<Price>(itch::detail::read_big_endian(price_bytes));
+}
+
+inline OrderReference decode_execute_order_reference(const ByteBuffer payload)
+{
+    constexpr std::size_t order_reference_offset{ 11 };
+    constexpr std::size_t order_reference_size{ 8 };
+
+    itch::detail::validate_execute_order(payload);
+
+    const auto reference_bytes{ payload.subspan(order_reference_offset, order_reference_size) };
+
+    return itch::detail::read_big_endian(reference_bytes);
+}
+
+inline ShareQuantity decode_execute_order_shares(const ByteBuffer payload)
+{
+    constexpr std::size_t shares_offset{ 19 };
+    constexpr std::size_t shares_size{ 4 };
+
+    itch::detail::validate_execute_order(payload);
+
+    const auto shares_bytes{ payload.subspan(shares_offset, shares_size) };
+
+    return static_cast<ShareQuantity>(itch::detail::read_big_endian(shares_bytes));
 }
 
 #endif // ITCH_REPLAY_ORDERBOOK_ITCH_DECODER_H

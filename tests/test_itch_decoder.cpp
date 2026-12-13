@@ -12,15 +12,16 @@
 
 namespace {
 
+constexpr std::array order_reference_bytes{
+    std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x01 },
+    std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x65 }
+};
+
 constexpr auto make_add_order_payload()
 {
     std::array<std::byte, 36> payload{ std::byte{ 0x41 } };
     constexpr std::size_t order_reference_offset{ 11 };
-    constexpr std::array reference{
-        std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x01 },
-        std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x65 }
-    };
-    std::ranges::copy(reference, payload.begin() + order_reference_offset);
+    std::ranges::copy(order_reference_bytes, payload.begin() + order_reference_offset);
 
     constexpr std::size_t shares_offset{ 20 };
     constexpr std::array shares{
@@ -40,6 +41,21 @@ constexpr auto make_add_order_payload()
     return payload;
 }
 
+constexpr auto make_execute_order_payload()
+{
+    std::array<std::byte, 31> payload{ std::byte{ 0x45 } };
+    constexpr std::size_t order_reference_offset{ 11 };
+    std::ranges::copy(order_reference_bytes, payload.begin() + order_reference_offset);
+
+    constexpr std::size_t executed_shares_offset{ 19 };
+    constexpr std::array executed_shares{
+        std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x1E }
+    };
+    std::ranges::copy(executed_shares, payload.begin() + executed_shares_offset);
+
+    return payload;
+}
+
 } // namespace
 
 TEST_CASE("Add Order decoder reads the fields needed by the order book", "[ItchDecoder]")
@@ -53,34 +69,62 @@ TEST_CASE("Add Order decoder reads the fields needed by the order book", "[ItchD
 
     constexpr std::size_t side_offset{ 19 };
     payload[side_offset] = std::byte{ 0x53 };
+
     CHECK(decode_add_order_side(payload) == Side::ASK);
 }
 
-TEST_CASE("A framed Add Order updates the best bid", "[Replay]")
+TEST_CASE("Order Executed decoder reads the order reference and executed shares", "[ItchDecoder]")
+{
+    constexpr auto payload{ make_execute_order_payload() };
+
+    CHECK(decode_execute_order_reference(payload) == OrderReference{ 0x0000000100000065 });
+    CHECK(decode_execute_order_shares(payload) == 30);
+}
+
+TEST_CASE("A framed Add Order followed by Order Executed reduces the best bid", "[Replay]")
 {
     constexpr auto add_order{ make_add_order_payload() };
-    constexpr std::array length_prefix{ std::byte{ 0x00 }, std::byte{ 0x24 } };
-    std::array<std::byte, length_prefix.size() + add_order.size()> frame{};
-    std::ranges::copy(length_prefix, frame.begin());
-    std::ranges::copy(add_order, frame.begin() + length_prefix.size());
+    constexpr auto execute_order{ make_execute_order_payload() };
+    constexpr std::array add_prefix{ std::byte{ 0x00 }, std::byte{ 0x24 } };
+    constexpr std::array execute_prefix{ std::byte{ 0x00 }, std::byte{ 0x1F } };
+    constexpr auto add_frame_size{ add_prefix.size() + add_order.size() };
+    constexpr auto execute_frame_size{ execute_prefix.size() + execute_order.size() };
+    std::array<std::byte, add_frame_size + execute_frame_size> frames{};
+
+    auto write_position{ std::ranges::copy(add_prefix, frames.begin()).out };
+    write_position = std::ranges::copy(add_order, write_position).out;
+    write_position = std::ranges::copy(execute_prefix, write_position).out;
+    std::ranges::copy(execute_order, write_position);
 
     std::size_t offset{};
-    const auto payload{ read_frame(frame, offset) };
-    CHECK(offset == frame.size());
+    const auto add_payload{ read_frame(frames, offset) };
+    CHECK(offset == add_frame_size);
 
     Orderbook book{};
     book.add({
-        .id = decode_add_order_reference(payload),
-        .quantity = decode_add_order_shares(payload),
-        .price = decode_add_order_price(payload),
-        .side = decode_add_order_side(payload),
+        .id = decode_add_order_reference(add_payload),
+        .quantity = decode_add_order_shares(add_payload),
+        .price = decode_add_order_price(add_payload),
+        .side = decode_add_order_side(add_payload),
     });
 
-    const auto bid{ book.best(Side::BID) };
-    REQUIRE(bid.has_value());
-    CHECK(bid->first == 999900);
-    CHECK(bid->second == 100);
+    const auto initial_bid{ book.best(Side::BID) };
+    REQUIRE(initial_bid.has_value());
+    CHECK(initial_bid->first == 999900);
+    CHECK(initial_bid->second == 100);
+
+    const auto execute_payload{ read_frame(frames, offset) };
+    book.execute(
+        decode_execute_order_reference(execute_payload),
+        decode_execute_order_shares(execute_payload)
+    );
+
+    const auto updated_bid{ book.best(Side::BID) };
+    REQUIRE(updated_bid.has_value());
+    CHECK(updated_bid->first == 999900);
+    CHECK(updated_bid->second == 70);
     CHECK_FALSE(book.best(Side::ASK).has_value());
+    CHECK(offset == frames.size());
 }
 
 TEST_CASE("Add Order decoder rejects invalid payloads", "[ItchDecoder]")

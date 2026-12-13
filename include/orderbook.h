@@ -47,7 +47,7 @@ using Orders = std::vector<Order>;
 class Orderbook
 {
 public:
-    void add(const Order order)
+    void add(const Order& order)
     {
         switch (order.side) {
         case Side::BID:
