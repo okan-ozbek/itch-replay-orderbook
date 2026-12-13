@@ -1,7 +1,10 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <span>
 #include <stdexcept>
+#include <string_view>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -99,6 +102,66 @@ constexpr auto make_replace_order_payload()
     std::ranges::copy(price, payload.begin() + price_offset);
 
     return payload;
+}
+
+constexpr auto make_attributed_add_order_payload()
+{
+    auto add_order{ make_add_order_payload() };
+    add_order.front() = std::byte{ 0x46 };
+    constexpr std::array attribution{
+        std::byte{ 0x54 }, std::byte{ 0x45 }, std::byte{ 0x53 }, std::byte{ 0x54 }
+    };
+    std::array<std::byte, add_order.size() + attribution.size()> payload{};
+    const auto after_order{ std::ranges::copy(add_order, payload.begin()).out };
+    std::ranges::copy(attribution, after_order);
+    return payload;
+}
+
+constexpr auto make_priced_execution_payload()
+{
+    const auto execution{ make_execute_order_payload() };
+    std::array<std::byte, 36> payload{};
+    std::ranges::copy(execution, payload.begin());
+    payload.front() = std::byte{ 0x43 };
+    constexpr std::size_t printable_offset{ 31 };
+    payload[printable_offset] = std::byte{ 0x4E };
+    constexpr std::size_t price_offset{ 32 };
+    constexpr std::array execution_price{
+        std::byte{ 0x00 }, std::byte{ 0x0F }, std::byte{ 0x42 }, std::byte{ 0x40 }
+    };
+    std::ranges::copy(execution_price, payload.begin() + price_offset);
+    return payload;
+}
+
+constexpr void set_stock_locate(const std::span<std::byte> payload, const StockLocate locate)
+{
+    constexpr std::size_t locate_offset{ 1 };
+    constexpr unsigned int byte_radix{ 256 };
+    const auto locate_bytes{ payload.subspan(locate_offset, sizeof(StockLocate)) };
+    locate_bytes.front() = static_cast<std::byte>(locate / byte_radix);
+    locate_bytes.back() = static_cast<std::byte>(locate % byte_radix);
+}
+
+constexpr auto make_stock_directory_payload(const StockLocate locate, const std::string_view symbol)
+{
+    std::array<std::byte, 39> payload{ std::byte{ 0x52 } };
+    set_stock_locate(payload, locate);
+    constexpr std::size_t symbol_offset{ 11 };
+    constexpr std::size_t symbol_size{ 8 };
+    const auto symbol_bytes{ std::span{ payload }.subspan(symbol_offset, symbol_size) };
+    std::ranges::fill(symbol_bytes, std::byte{ 0x20 });
+    std::ranges::transform(symbol, symbol_bytes.begin(), [](const char character) {
+        return static_cast<std::byte>(character);
+    });
+    return payload;
+}
+
+void append_frame(std::vector<std::byte>& frames, const ByteBuffer payload)
+{
+    constexpr std::size_t byte_radix{ 256 };
+    frames.push_back(static_cast<std::byte>(payload.size() / byte_radix));
+    frames.push_back(static_cast<std::byte>(payload.size() % byte_radix));
+    frames.insert(frames.end(), payload.begin(), payload.end());
 }
 
 } // namespace
@@ -287,6 +350,93 @@ TEST_CASE("Replay applies a fill to the replacement order reference", "[Replay]"
     CHECK_FALSE(book.best(Side::ASK).has_value());
 }
 
+TEST_CASE("Replay applies a priced execution at the resting price", "[Replay]")
+{
+    constexpr auto add_order{ make_add_order_payload() };
+    constexpr auto priced_execution{ make_priced_execution_payload() };
+
+    const auto execution{ decode_execute_order_with_price(priced_execution) };
+    CHECK(execution.reference == OrderReference{ 0x0000000100000065 });
+    CHECK(execution.shares == 30);
+    CHECK(execution.execution_price == 1000000);
+
+    std::vector<std::byte> frames;
+    append_frame(frames, add_order);
+    append_frame(frames, priced_execution);
+
+    Orderbook book{};
+    replay(frames, book);
+
+    const auto bid{ book.best(Side::BID) };
+    REQUIRE(bid.has_value());
+    CHECK(bid->first == 999900);
+    CHECK(bid->second == 70);
+    CHECK(book.find(1000000).empty());
+}
+
+TEST_CASE("Replay routes attributed adds and executions to their stock locate", "[Replay]")
+{
+    constexpr StockLocate alpha_locate{ 0x0102 };
+    constexpr StockLocate beta_locate{ 0x0201 };
+    constexpr auto alpha_directory{ make_stock_directory_payload(alpha_locate, "ALPHA") };
+    constexpr auto beta_directory{ make_stock_directory_payload(beta_locate, "BETA") };
+
+    std::array<std::byte, 12> system_event{ std::byte{ 0x53 } };
+    system_event.back() = std::byte{ 0x4F };
+
+    auto alpha_order{ make_add_order_payload() };
+    set_stock_locate(alpha_order, alpha_locate);
+    auto beta_order{ make_attributed_add_order_payload() };
+    set_stock_locate(beta_order, beta_locate);
+    constexpr std::size_t reference_offset{ 11 };
+    std::ranges::copy(replacement_reference_bytes, beta_order.begin() + reference_offset);
+    constexpr std::size_t side_offset{ 19 };
+    beta_order[side_offset] = std::byte{ 0x53 };
+
+    auto priced_execution{ make_priced_execution_payload() };
+    set_stock_locate(priced_execution, alpha_locate);
+
+    std::vector<std::byte> frames;
+    append_frame(frames, system_event);
+    append_frame(frames, alpha_directory);
+    append_frame(frames, beta_directory);
+    append_frame(frames, alpha_order);
+    append_frame(frames, beta_order);
+    append_frame(frames, priced_execution);
+
+    SymbolOrderbooks books{};
+    replay(frames, books);
+
+    REQUIRE(books.size() == 2);
+    auto& alpha{ books.at(alpha_locate) };
+    auto& beta{ books.at(beta_locate) };
+    CHECK(alpha.symbol == "ALPHA");
+    CHECK(beta.symbol == "BETA");
+
+    const auto alpha_bid{ alpha.book.best(Side::BID) };
+    const auto beta_ask{ beta.book.best(Side::ASK) };
+    REQUIRE(alpha_bid.has_value());
+    REQUIRE(beta_ask.has_value());
+    CHECK(alpha_bid->first == 999900);
+    CHECK(alpha_bid->second == 70);
+    CHECK(beta_ask->first == 999900);
+    CHECK(beta_ask->second == 100);
+    CHECK_FALSE(alpha.book.best(Side::ASK).has_value());
+    CHECK_FALSE(beta.book.best(Side::BID).has_value());
+}
+
+TEST_CASE("Symbol replay rejects an order without a directory entry", "[Replay]")
+{
+    auto add_order{ make_add_order_payload() };
+    set_stock_locate(add_order, StockLocate{ 0x0102 });
+    std::vector<std::byte> frames;
+    append_frame(frames, add_order);
+
+    SymbolOrderbooks books{};
+    REQUIRE_THROWS_AS(replay(frames, books), std::runtime_error);
+    CHECK(books.empty());
+}
+
 TEST_CASE("Replay stops at a zero-length frame", "[Replay]")
 {
     constexpr std::array end_marker{ std::byte{ 0x00 }, std::byte{ 0x00 } };
@@ -316,7 +466,7 @@ TEST_CASE("Add Order decoder rejects invalid payloads", "[ItchDecoder]")
 
     SECTION("Unexpected message type")
     {
-        constexpr std::array<std::byte, 36> payload{ std::byte{ 0x46 } };
+        constexpr std::array<std::byte, 36> payload{ std::byte{ 0x43 } };
 
         CHECK_THROWS_AS(decode_add_order(payload), std::runtime_error);
     }

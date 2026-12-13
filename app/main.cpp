@@ -2,6 +2,7 @@
 // Created by Okan Özbek on 11/12/2026.
 //
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdlib>
 #include <exception>
@@ -56,12 +57,34 @@ void print_quote(std::string_view label, Side side, Orderbook& book)
     }
 }
 
+void print_quotes(Orderbook& book)
+{
+    print_quote("BID", Side::BID, book);
+    print_quote("ASK", Side::ASK, book);
+}
+
+void print_symbol_quotes(const ByteBuffer bytes, const std::string_view symbol)
+{
+    SymbolOrderbooks books{};
+    replay(bytes, books);
+
+    const auto entry = std::ranges::find_if(books, [symbol](const auto& item) {
+        return item.second.symbol == symbol;
+    });
+    if (entry == books.end()) {
+        throw std::runtime_error{ std::format("Symbol '{}' is absent from the Stock Directory", symbol) };
+    }
+
+    std::cout << std::format("Symbol: {}\n", entry->second.symbol);
+    print_quotes(entry->second.book);
+}
+
 } // namespace
 
 int main(const int argc, char* argv[])
 {
-    if (argc != 2) {
-        std::cerr << "Usage: itch_replay <itch-file>\n";
+    if (argc != 2 && argc != 3) {
+        std::cerr << "Usage: itch_replay <itch-file> [symbol]\n";
         return EXIT_FAILURE;
     }
 
@@ -69,11 +92,13 @@ int main(const int argc, char* argv[])
         const auto bytes{ read_file(argv[1]) };
         std::cout << std::format("Read {} bytes\n", bytes.size());
 
-        Orderbook book{};
-        replay(bytes, book);
-
-        print_quote("BID", Side::BID, book);
-        print_quote("ASK", Side::ASK, book);
+        if (argc == 3) {
+            print_symbol_quotes(bytes, argv[2]);
+        } else {
+            Orderbook book{};
+            replay(bytes, book);
+            print_quotes(book);
+        }
     } catch (const std::exception& error) {
         std::cerr << std::format("Replay failed: {}\n", error.what());
 
