@@ -17,12 +17,11 @@
 
 #include "order_types.h"
 
-using Id = std::uint32_t;
 using Quantity = std::uint32_t;
 
 struct Order
 {
-    Id id;
+    OrderReference id;
     Quantity quantity;
     Price price;
     Side side;
@@ -62,7 +61,7 @@ public:
         m_table[order.id] = order;
     }
 
-    void execute(const Id id, const Quantity quantity)
+    void execute(const OrderReference id, const Quantity quantity)
     {
         const auto indexed_order{ m_table.find(id) };
 
@@ -179,7 +178,7 @@ public:
 private:
     std::map<Price, Orders, std::greater<>> m_bids{};
     std::map<Price, Orders, std::less<>> m_asks{};
-    std::unordered_map<Id, Order> m_table{};
+    std::unordered_map<OrderReference, Order> m_table{};
 };
 
 #endif //ITCH_REPLAY_ORDERBOOK_ORDERBOOK_H

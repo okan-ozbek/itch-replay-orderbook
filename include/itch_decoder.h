@@ -8,7 +8,6 @@
 #include "byte_buffer.h"
 #include "order_types.h"
 
-using OrderReference = std::uint64_t;
 using ShareQuantity = std::uint32_t;
 
 namespace itch::detail {
@@ -48,7 +47,9 @@ inline OrderReference decode_add_order_reference(const ByteBuffer payload)
     constexpr std::size_t order_reference_size{ 8 };
 
     itch::detail::validate_add_order(payload);
+
     const auto reference_bytes{ payload.subspan(order_reference_offset, order_reference_size) };
+
     return itch::detail::read_big_endian(reference_bytes);
 }
 
@@ -58,7 +59,9 @@ inline ShareQuantity decode_add_order_shares(const ByteBuffer payload)
     constexpr std::size_t shares_size{ 4 };
 
     itch::detail::validate_add_order(payload);
+
     const auto shares_bytes{ payload.subspan(shares_offset, shares_size) };
+    
     return static_cast<ShareQuantity>(itch::detail::read_big_endian(shares_bytes));
 }
 
@@ -69,6 +72,7 @@ inline Side decode_add_order_side(const ByteBuffer payload)
     constexpr std::byte sell_indicator{ 0x53 }; // ASCII 'S'
 
     itch::detail::validate_add_order(payload);
+
     switch (payload[side_offset]) {
     case buy_indicator:
         return Side::BID;
@@ -85,6 +89,7 @@ inline Price decode_add_order_price(const ByteBuffer payload)
     constexpr std::size_t price_size{ 4 };
 
     itch::detail::validate_add_order(payload);
+
     const auto price_bytes{ payload.subspan(price_offset, price_size) };
     return static_cast<Price>(itch::detail::read_big_endian(price_bytes));
 }

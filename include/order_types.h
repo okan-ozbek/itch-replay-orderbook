@@ -3,6 +3,7 @@
 
 #include <cstdint>
 
+using OrderReference = std::uint64_t;
 using Price = std::uint32_t;
 
 enum class Side : std::uint8_t
