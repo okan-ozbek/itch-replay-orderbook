@@ -22,7 +22,7 @@ FETCHCONTENT_MAKEAVAILABLE(Catch2)
 ADD_EXECUTABLE(
     itch_replay_tests
     tests/test_orderbook.cpp
-        tests/test_orderbook.cpp
+    tests/test_binary_reader.cpp
 )
 TARGET_COMPILE_FEATURES(itch_replay_tests PRIVATE cxx_std_23)
 TARGET_LINK_LIBRARIES(itch_replay_tests PRIVATE Catch2::Catch2WithMain)
