@@ -15,12 +15,25 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "../include/inspect.h"
 #include "../include/replay.h"
 
 namespace {
+
+enum class BookImplementation
+{
+    MAP,
+    SORTED_VECTOR
+};
+
+struct ReplayOptions
+{
+    BookImplementation book{ BookImplementation::MAP };
+    std::vector<ItchTimestamp> checkpoint_times;
+};
 
 std::ifstream open_input(const char* path)
 {
@@ -58,19 +71,41 @@ ItchTimestamp parse_checkpoint_time(const std::string_view time)
     return hours + minutes + seconds;
 }
 
-std::vector<ItchTimestamp> parse_checkpoint_options(const int argc, char* argv[])
+ReplayOptions parse_replay_options(const int argc, char* argv[])
 {
-    std::vector<ItchTimestamp> times;
+    ReplayOptions options;
+
     for (int index{ 3 }; index < argc; index += 2) {
-        if (std::string_view{ argv[index] } != "--at") {
-            throw std::runtime_error{ std::format("Unknown replay option '{}'", argv[index]) };
+        const std::string_view option{ argv[index] };
+
+        if (option == "--at") {
+            if (index + 1 == argc) {
+                throw std::runtime_error{ "--at requires a time in HH:MM or HH:MM:SS format" };
+            }
+            options.checkpoint_times.push_back(parse_checkpoint_time(argv[index + 1]));
+            continue;
+        }
+
+        if (option != "--book") {
+            throw std::runtime_error{ std::format("Unknown replay option '{}'", option) };
         }
         if (index + 1 == argc) {
-            throw std::runtime_error{ "--at requires a time in HH:MM or HH:MM:SS format" };
+            throw std::runtime_error{ "--book requires map or sorted-vector" };
         }
-        times.push_back(parse_checkpoint_time(argv[index + 1]));
+
+        const std::string_view book{ argv[index + 1] };
+        if (book == "map") {
+            options.book = BookImplementation::MAP;
+        }
+        else if (book == "sorted-vector") {
+            options.book = BookImplementation::SORTED_VECTOR;
+        }
+        else {
+            throw std::runtime_error{ std::format("Unknown book '{}'. Use map or sorted-vector", book) };
+        }
     }
-    return times;
+
+    return options;
 }
 
 void print_quote(const std::string_view label, const BestQuote& quote, const bool decimal_prices)
@@ -88,7 +123,8 @@ void print_quote(const std::string_view label, const BestQuote& quote, const boo
     }
 }
 
-void print_quotes(const Orderbook& book, const bool decimal_prices = false)
+template <typename Book>
+void print_quotes(const Book& book, const bool decimal_prices = false)
 {
     print_quote("BID", book.best(Side::BID), decimal_prices);
     print_quote("ASK", book.best(Side::ASK), decimal_prices);
@@ -102,6 +138,25 @@ void print_checkpoint(const BookCheckpoint& checkpoint)
     );
     print_quote("BID", checkpoint.bid, true);
     print_quote("ASK", checkpoint.ask, true);
+}
+
+template <typename Book>
+void print_symbol_replay(
+    std::istream& input,
+    const std::string_view symbol,
+    std::vector<ItchTimestamp> checkpoint_times
+)
+{
+    const auto [book, checkpoints]{ replay_symbol<Book>(input, symbol, std::move(checkpoint_times)) };
+    std::cout << std::format("Symbol: {}\n", symbol);
+
+    for (const auto& checkpoint : checkpoints) {
+        print_checkpoint(checkpoint);
+    }
+    if (!checkpoints.empty()) {
+        std::cout << "Final quote\n";
+    }
+    print_quotes(book, !checkpoints.empty());
 }
 
 void print_message_counts(const MessageCounts& counts)
@@ -131,8 +186,12 @@ int main(const int argc, char* argv[])
 {
     const bool inspect_mode{ argc > 1 && std::string_view{ argv[1] } == "--inspect" };
 
-    if (argc < 2 || (inspect_mode && argc != 3) || (!inspect_mode && argc > 2 && std::string_view{ argv[2] } == "--at")) {
-        std::cerr << "Usage: itch_replay <itch-file> [symbol [--at HH:MM[:SS]]...]\n"
+    if (
+        argc < 2 ||
+        (inspect_mode && argc != 3) ||
+        (!inspect_mode && argc > 2 && std::string_view{ argv[2] }.starts_with("--"))
+    ) {
+        std::cerr << "Usage: itch_replay <itch-file> [symbol [--book map|sorted-vector] [--at HH:MM[:SS]]...]\n"
                      "       itch_replay --inspect <itch-file>\n";
         return EXIT_FAILURE;
     }
@@ -145,15 +204,14 @@ int main(const int argc, char* argv[])
         }
         else if (argc >= 3) {
             const std::string_view symbol{ argv[2] };
-            const auto [book, checkpoints]{ replay_symbol(input, symbol, parse_checkpoint_options(argc, argv)) };
-            std::cout << std::format("Symbol: {}\n", symbol);
-            for (const auto& checkpoint : checkpoints) {
-                print_checkpoint(checkpoint);
+            auto [book, checkpoint_times]{ parse_replay_options(argc, argv) };
+
+            if (book == BookImplementation::SORTED_VECTOR) {
+                print_symbol_replay<SortedVectorOrderbook>(input, symbol, std::move(checkpoint_times));
             }
-            if (!checkpoints.empty()) {
-                std::cout << "Final quote\n";
+            else {
+                print_symbol_replay<Orderbook>(input, symbol, std::move(checkpoint_times));
             }
-            print_quotes(book, !checkpoints.empty());
         }
         else {
             Orderbook book{};

@@ -27,12 +27,13 @@ void print_help()
     benchmark::PrintDefaultHelp();
 }
 
-void benchmark_map_updates(
+template <typename Book>
+void benchmark_book_updates(
     benchmark::State& state,
     const std::span<const itch::OrderEvent> events
 )
 {
-    std::optional<Orderbook> book;
+    std::optional<Book> book;
 
     for (auto _ : state) {
         state.PauseTiming();
@@ -83,7 +84,15 @@ int main(int argc, char* argv[])
 
         benchmark::RegisterBenchmark(
             "book_updates/map",
-            benchmark_map_updates,
+            benchmark_book_updates<Orderbook>,
+            std::span{ events }
+        )
+            ->UseRealTime()
+            ->Unit(benchmark::kMillisecond);
+
+        benchmark::RegisterBenchmark(
+            "book_updates/sorted-vector",
+            benchmark_book_updates<SortedVectorOrderbook>,
             std::span{ events }
         )
             ->UseRealTime()

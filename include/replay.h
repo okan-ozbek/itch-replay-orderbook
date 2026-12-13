@@ -35,15 +35,19 @@ struct BookCheckpoint
     BestQuote ask;
 };
 
-struct SymbolReplayResult
+template <typename Book>
+struct BookReplayResult
 {
-    Orderbook book;
+    Book book;
     std::vector<BookCheckpoint> checkpoints;
 };
 
+using SymbolReplayResult = BookReplayResult<Orderbook>;
+
 namespace itch::detail {
 
-inline void apply_order_message(const ByteBuffer payload, Orderbook& book)
+template <typename Book>
+void apply_order_message(const ByteBuffer payload, Book& book)
 {
     apply_order_event(decode_order_event(payload), book);
 }
@@ -197,13 +201,14 @@ inline void replay(const ByteBuffer bytes, SymbolOrderbooks& books)
     });
 }
 
-inline SymbolReplayResult replay_symbol(
+template <typename Book = Orderbook>
+BookReplayResult<Book> replay_symbol(
     std::istream& input,
     const std::string_view symbol,
     std::vector<ItchTimestamp> checkpoint_times
 )
 {
-    Orderbook book{};
+    Book book{};
 
     std::ranges::sort(checkpoint_times);
     const auto duplicates{ std::ranges::unique(checkpoint_times) };
@@ -254,9 +259,10 @@ inline SymbolReplayResult replay_symbol(
     return { std::move(book), std::move(checkpoints) };
 }
 
-inline Orderbook replay_symbol(std::istream& input, const std::string_view symbol)
+template <typename Book = Orderbook>
+Book replay_symbol(std::istream& input, const std::string_view symbol)
 {
-    return replay_symbol(input, symbol, {}).book;
+    return replay_symbol<Book>(input, symbol, {}).book;
 }
 
 inline std::vector<itch::OrderEvent> load_symbol_order_events(

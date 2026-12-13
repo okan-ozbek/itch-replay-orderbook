@@ -64,9 +64,10 @@ inline OrderEvent decode_order_event(const ByteBuffer payload)
 
 namespace detail {
 
+template <typename Book>
 struct ApplyOrderEvent
 {
-    Orderbook& book;
+    Book& book;
 
     void operator()(const Order& order) const
     {
@@ -101,7 +102,8 @@ struct ApplyOrderEvent
 
 } // namespace detail
 
-inline void apply_order_event(const OrderEvent& event, Orderbook& book)
+template <typename Book>
+void apply_order_event(const OrderEvent& event, Book& book)
 {
     std::visit(detail::ApplyOrderEvent{ book }, event);
 }

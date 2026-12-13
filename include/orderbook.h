@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "order_types.h"
+#include "sorted_vector_levels.h"
 
 using Quantity = std::uint32_t;
 using BestQuote = std::optional<std::pair<Price, Quantity>>;
@@ -45,7 +46,10 @@ struct Order
 
 using Orders = std::vector<Order>;
 
-class Orderbook
+namespace itch::detail {
+
+template <typename PriceLevels>
+class BasicOrderbook
 {
 public:
     void add(const Order& order)
@@ -124,7 +128,6 @@ public:
     }
 
 private:
-    using PriceLevels = std::map<Price, Orders>;
     using OrderIndex = std::unordered_map<OrderReference, Order>;
 
     PriceLevels* levels_for(const Side side)
@@ -139,7 +142,7 @@ private:
         return nullptr;
     }
 
-    static std::pair<Price, Quantity> quote_at(const PriceLevels::value_type& level)
+    static std::pair<Price, Quantity> quote_at(const typename PriceLevels::value_type& level)
     {
         const auto& [price, orders]{ level };
         std::size_t total{};
@@ -220,5 +223,10 @@ private:
     PriceLevels m_asks{};
     OrderIndex m_table{};
 };
+
+} // namespace itch::detail
+
+using Orderbook = itch::detail::BasicOrderbook<std::map<Price, Orders>>;
+using SortedVectorOrderbook = itch::detail::BasicOrderbook<itch::detail::SortedVectorLevels<Orders>>;
 
 #endif //ITCH_REPLAY_ORDERBOOK_ORDERBOOK_H
