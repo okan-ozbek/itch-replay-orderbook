@@ -31,9 +31,10 @@ inline MessageCounts inspect(const ByteBuffer bytes)
     return itch::detail::count_messages(bytes);
 }
 
-inline MessageCounts inspect(std::istream& input)
+inline MessageCounts inspect(std::istream& input, const itch::FrameReader reader = itch::FrameReader::PER_FRAME)
 {
-    return itch::detail::count_messages(input);
+    const itch::detail::StreamFrameInput frames{ input, reader };
+    return itch::detail::count_messages(frames);
 }
 
 #endif // ITCH_REPLAY_ORDERBOOK_INSPECT_H

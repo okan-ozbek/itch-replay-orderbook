@@ -3,12 +3,28 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <istream>
+#include <limits>
 #include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "byte_buffer.h"
+
+namespace itch {
+
+enum class FrameReader
+{
+    PER_FRAME,
+    BLOCK
+};
+
+inline constexpr std::size_t frame_block_size{ 4 * 1024 * 1024 };
+
+} // namespace itch
 
 namespace itch::detail {
 
@@ -108,6 +124,75 @@ inline void for_each_frame(std::istream& input, Visitor visit)
         }
 
         visit(ByteBuffer{ payload });
+    }
+}
+
+template <typename Visitor>
+void for_each_block_frame(std::istream& input, Visitor visit, const std::size_t block_size = frame_block_size)
+{
+    constexpr std::size_t max_carry{ length_prefix_size + std::numeric_limits<std::uint16_t>::max() - 1 };
+    if (block_size == 0 || !std::in_range<std::streamsize>(block_size) ||
+        block_size > std::numeric_limits<std::size_t>::max() - max_carry) {
+        throw std::invalid_argument{ "Invalid frame block size" };
+    }
+
+    std::vector<std::byte> buffer(block_size + max_carry);
+    std::size_t carry{};
+
+    while (true) {
+        const auto destination{ std::span{ buffer }.subspan(carry, block_size) };
+        const bool full_block{ read_stream_bytes(input, destination) };
+        if (!full_block && (input.bad() || !input.eof())) {
+            throw std::runtime_error{ "Could not read frame block" };
+        }
+
+        const auto bytes{ ByteBuffer{ buffer }.first(carry + static_cast<std::size_t>(input.gcount())) };
+        std::size_t offset{};
+
+        while (bytes.size() - offset >= length_prefix_size) {
+            const auto payload_length{ decode_payload_length(bytes.subspan(offset, length_prefix_size)) };
+            if (payload_length == 0) {
+                return;
+            }
+
+            const auto payload_start{ offset + length_prefix_size };
+            if (payload_length > bytes.size() - payload_start) {
+                break;
+            }
+
+            visit(bytes.subspan(payload_start, payload_length));
+            offset = payload_start + payload_length;
+        }
+
+        carry = bytes.size() - offset;
+        if (!full_block) {
+            if (carry == 0) {
+                return;
+            }
+            throw std::runtime_error{ carry < length_prefix_size ? "Incomplete frame length" : "Incomplete frame payload" };
+        }
+
+        // Keep only the unfinished frame. Views handed to the visitor are valid during its call.
+        if (carry != 0 && offset != 0) {
+            std::memmove(buffer.data(), buffer.data() + offset, carry);
+        }
+    }
+}
+
+struct StreamFrameInput
+{
+    std::istream& stream;
+    FrameReader reader;
+};
+
+template <typename Visitor>
+void for_each_frame(const StreamFrameInput input, Visitor visit)
+{
+    if (input.reader == FrameReader::BLOCK) {
+        for_each_block_frame(input.stream, std::move(visit));
+    }
+    else {
+        for_each_frame(input.stream, std::move(visit));
     }
 }
 

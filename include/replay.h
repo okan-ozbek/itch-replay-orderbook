@@ -102,7 +102,8 @@ void for_each_symbol_order_message(
     std::istream& input,
     const std::string_view symbol,
     Apply apply,
-    Observe observe
+    Observe observe,
+    const FrameReader reader = FrameReader::PER_FRAME
 )
 {
     constexpr std::size_t locate_count{ std::numeric_limits<StockLocate>::max() + std::size_t{ 1 } };
@@ -110,7 +111,7 @@ void for_each_symbol_order_message(
     std::bitset<locate_count> directory_locates{};
     std::optional<StockLocate> selected_locate{};
 
-    for_each_frame(input, [&](const ByteBuffer payload) {
+    for_each_frame(StreamFrameInput{ input, reader }, [&](const ByteBuffer payload) {
         observe(payload);
 
         const auto type{ payload.front() };
@@ -168,9 +169,10 @@ inline void replay(const ByteBuffer bytes, Orderbook& book)
     });
 }
 
-inline void replay(std::istream& input, Orderbook& book)
+inline void replay(std::istream& input, Orderbook& book, const itch::FrameReader reader = itch::FrameReader::PER_FRAME)
 {
-    itch::detail::replay_frames(input, [&](const ByteBuffer payload) {
+    const itch::detail::StreamFrameInput frames{ input, reader };
+    itch::detail::replay_frames(frames, [&](const ByteBuffer payload) {
         itch::detail::apply_order_message(payload, book);
     });
 }
@@ -205,7 +207,8 @@ template <typename Book = Orderbook>
 BookReplayResult<Book> replay_symbol(
     std::istream& input,
     const std::string_view symbol,
-    std::vector<ItchTimestamp> checkpoint_times
+    std::vector<ItchTimestamp> checkpoint_times,
+    const itch::FrameReader reader = itch::FrameReader::PER_FRAME
 )
 {
     Book book{};
@@ -246,7 +249,8 @@ BookReplayResult<Book> replay_symbol(
         [&](const ByteBuffer payload) {
             itch::detail::apply_order_message(payload, book);
         },
-        observe_timestamp
+        observe_timestamp,
+        reader
     );
 
     if (!checkpoint_times.empty()) {

@@ -74,3 +74,18 @@ build-benchmarks/itch_replay_bench data/itch/12302019.NASDAQ_ITCH50 AAPL --bench
 The benchmark decodes the chosen symbol's ITCH messages into order events once before timing. Each iteration starts with an empty book and applies the same sequence of events. Each run uses one thread, and interleaving mixes the repetitions. Compare the median `items_per_second` for each book. File reads, decoding, book construction and destruction, and quote printing are outside the timed loop. Use `--benchmark_filter=book_updates/map` to time the map by itself.
 
 `peak_book_bytes` combines the size of the book object with the maximum live heap bytes requested by its containers and order-ID index. A separate untimed replay measures the allocations for each book. The shared decoded events, allocator overhead, and the rest of the process are outside that measurement.
+
+### Compare the frame readers
+
+The replay and inspection CLI default to the block reader. It reads 4 MiB at a time and carries an unfinished frame into the next block. Both readers stop delivering frames at a zero-length end marker. The block reader may read ahead within that block.
+
+Build `itch_replay` in Release mode and run the indexed ladder on the same extracted capture with each reader. For example, from PowerShell in the repository root:
+
+```powershell
+$capture = '.\data\itch\12302019.NASDAQ_ITCH50'
+$replay = '.\cmake-build-debug\benchmark-release\itch_replay.exe'
+Measure-Command { & $replay $capture AAPL --book indexed-ladder --reader per-frame }
+Measure-Command { & $replay $capture AAPL --book indexed-ladder --reader block }
+```
+
+Warm up both readers, alternate their run order, and compare median wall-clock times. Use `--at` on each replay to compare intraday quotes, or run `--inspect <itch-file> --reader block` and `--inspect <itch-file> --reader per-frame` to compare message counts.

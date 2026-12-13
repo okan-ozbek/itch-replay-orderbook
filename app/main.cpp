@@ -35,6 +35,7 @@ enum class BookImplementation
 struct ReplayOptions
 {
     BookImplementation book{ BookImplementation::MAP };
+    itch::FrameReader reader{ itch::FrameReader::BLOCK };
     std::vector<ItchTimestamp> checkpoint_times;
 };
 
@@ -74,12 +75,34 @@ ItchTimestamp parse_checkpoint_time(const std::string_view time)
     return hours + minutes + seconds;
 }
 
-ReplayOptions parse_replay_options(const int argc, char* argv[])
+ReplayOptions parse_replay_options(const int argc, char* argv[], const int first_option, const bool symbol_replay)
 {
     ReplayOptions options;
 
-    for (int index{ 3 }; index < argc; index += 2) {
+    for (int index{ first_option }; index < argc; index += 2) {
         const std::string_view option{ argv[index] };
+
+        if (option == "--reader") {
+            if (index + 1 == argc) {
+                throw std::runtime_error{ "--reader requires block or per-frame" };
+            }
+
+            const std::string_view reader{ argv[index + 1] };
+            if (reader == "block") {
+                options.reader = itch::FrameReader::BLOCK;
+            }
+            else if (reader == "per-frame") {
+                options.reader = itch::FrameReader::PER_FRAME;
+            }
+            else {
+                throw std::runtime_error{ std::format("Unknown reader '{}'. Use block or per-frame", reader) };
+            }
+            continue;
+        }
+
+        if (!symbol_replay && (option == "--at" || option == "--book")) {
+            throw std::runtime_error{ std::format("{} requires a replay symbol", option) };
+        }
 
         if (option == "--at") {
             if (index + 1 == argc) {
@@ -155,10 +178,11 @@ template <typename Book>
 void print_symbol_replay(
     std::istream& input,
     const std::string_view symbol,
-    std::vector<ItchTimestamp> checkpoint_times
+    std::vector<ItchTimestamp> checkpoint_times,
+    const itch::FrameReader reader
 )
 {
-    const auto [book, checkpoints]{ replay_symbol<Book>(input, symbol, std::move(checkpoint_times)) };
+    const auto [book, checkpoints]{ replay_symbol<Book>(input, symbol, std::move(checkpoint_times), reader) };
     std::cout << std::format("Symbol: {}\n", symbol);
 
     for (const auto& checkpoint : checkpoints) {
@@ -196,45 +220,43 @@ void print_message_counts(const MessageCounts& counts)
 int main(const int argc, char* argv[])
 {
     const bool inspect_mode{ argc > 1 && std::string_view{ argv[1] } == "--inspect" };
+    const bool symbol_replay{ !inspect_mode && argc > 2 && !std::string_view{ argv[2] }.starts_with("--") };
 
-    if (
-        argc < 2 ||
-        (inspect_mode && argc != 3) ||
-        (!inspect_mode && argc > 2 && std::string_view{ argv[2] }.starts_with("--"))
-    ) {
+    if (argc < (inspect_mode ? 3 : 2)) {
         std::cerr << "Usage: itch_replay <itch-file> [symbol [--book map|sorted-vector|price-ladder|indexed-ladder]"
-                     " [--at HH:MM[:SS]]...]\n"
-                     "       itch_replay --inspect <itch-file>\n";
+                     " [--at HH:MM[:SS]]...] [--reader block|per-frame]\n"
+                     "       itch_replay --inspect <itch-file> [--reader block|per-frame]\n";
         return EXIT_FAILURE;
     }
 
     try {
+        const int first_option{ inspect_mode || symbol_replay ? 3 : 2 };
+        auto [book, reader, checkpoint_times]{ parse_replay_options(argc, argv, first_option, symbol_replay) };
         auto input{ open_input(inspect_mode ? argv[2] : argv[1]) };
 
         if (inspect_mode) {
-            print_message_counts(inspect(input));
+            print_message_counts(inspect(input, reader));
         }
-        else if (argc >= 3) {
+        else if (symbol_replay) {
             const std::string_view symbol{ argv[2] };
-            auto [book, checkpoint_times]{ parse_replay_options(argc, argv) };
 
             if (book == BookImplementation::SORTED_VECTOR) {
-                print_symbol_replay<SortedVectorOrderbook>(input, symbol, std::move(checkpoint_times));
+                print_symbol_replay<SortedVectorOrderbook>(input, symbol, std::move(checkpoint_times), reader);
             }
             else if (book == BookImplementation::PRICE_LADDER) {
-                print_symbol_replay<PriceLadderOrderbook>(input, symbol, std::move(checkpoint_times));
+                print_symbol_replay<PriceLadderOrderbook>(input, symbol, std::move(checkpoint_times), reader);
             }
             else if (book == BookImplementation::INDEXED_LADDER) {
-                print_symbol_replay<IndexedLadderOrderbook>(input, symbol, std::move(checkpoint_times));
+                print_symbol_replay<IndexedLadderOrderbook>(input, symbol, std::move(checkpoint_times), reader);
             }
             else {
-                print_symbol_replay<Orderbook>(input, symbol, std::move(checkpoint_times));
+                print_symbol_replay<Orderbook>(input, symbol, std::move(checkpoint_times), reader);
             }
         }
         else {
-            Orderbook book{};
-            replay(input, book);
-            print_quotes(book);
+            Orderbook single_book{};
+            replay(input, single_book, reader);
+            print_quotes(single_book);
         }
     }
     catch (const std::exception& error) {

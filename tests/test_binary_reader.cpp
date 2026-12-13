@@ -1,16 +1,23 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <ios>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 
 #include "../include/binary_reader.h"
 #include "../include/inspect.h"
 
 namespace {
+
+constexpr std::array stream_readers{ itch::FrameReader::PER_FRAME, itch::FrameReader::BLOCK };
 
 std::istringstream stream_from(const ByteBuffer bytes)
 {
@@ -96,8 +103,11 @@ TEST_CASE("inspect counts unknown types and stops at the end marker", "[Inspect]
     CHECK(counts[0x45] == 0);
     CHECK(counts[0x00] == 0);
 
-    auto input{ stream_from(bytes) };
-    CHECK(inspect(input) == counts);
+    for (const auto reader : stream_readers) {
+        CAPTURE(reader);
+        auto input{ stream_from(bytes) };
+        CHECK(inspect(input, reader) == counts);
+    }
 }
 
 TEST_CASE("Stream inspection distinguishes clean EOF from incomplete frames", "[Inspect]")
@@ -107,18 +117,23 @@ TEST_CASE("Stream inspection distinguishes clean EOF from incomplete frames", "[
         constexpr std::array bytes{
             std::byte{ 0x00 }, std::byte{ 0x01 }, std::byte{ 0x41 }
         };
-        auto input{ stream_from(bytes) };
-        input.exceptions(std::ios::failbit | std::ios::badbit);
-
-        CHECK(inspect(input)[0x41] == 1);
+        for (const auto reader : stream_readers) {
+            CAPTURE(reader);
+            auto input{ stream_from(bytes) };
+            input.exceptions(std::ios::failbit | std::ios::badbit);
+            CHECK(inspect(input, reader)[0x41] == 1);
+        }
     }
 
     SECTION("EOF in the length prefix")
     {
         constexpr std::array bytes{ std::byte{ 0x00 } };
-        auto input{ stream_from(bytes) };
 
-        REQUIRE_THROWS_AS(inspect(input), std::runtime_error);
+        for (const auto reader : stream_readers) {
+            CAPTURE(reader);
+            auto input{ stream_from(bytes) };
+            CHECK_THROWS_WITH(inspect(input, reader), "Incomplete frame length");
+        }
     }
 
     SECTION("EOF in the payload")
@@ -126,8 +141,56 @@ TEST_CASE("Stream inspection distinguishes clean EOF from incomplete frames", "[
         constexpr std::array bytes{
             std::byte{ 0x00 }, std::byte{ 0x02 }, std::byte{ 0x41 }
         };
-        auto input{ stream_from(bytes) };
-
-        REQUIRE_THROWS_AS(inspect(input), std::runtime_error);
+        for (const auto reader : stream_readers) {
+            CAPTURE(reader);
+            auto input{ stream_from(bytes) };
+            CHECK_THROWS_WITH(inspect(input, reader), "Incomplete frame payload");
+        }
     }
+}
+
+TEST_CASE("The block reader preserves messages across block boundaries", "[BinaryReader]")
+{
+    constexpr std::array bytes{
+        std::byte{ 0 }, std::byte{ 1 }, std::byte{ 'A' },
+        std::byte{ 0 }, std::byte{ 4 }, std::byte{ 'B' }, std::byte{ 'C' }, std::byte{ 'D' }, std::byte{ 'E' },
+        std::byte{ 0 }, std::byte{ 1 }, std::byte{ 'F' },
+        std::byte{ 0 }, std::byte{ 0 },
+        std::byte{ 0 }, std::byte{ 1 }, std::byte{ 'Z' }
+    };
+    const std::vector<std::vector<std::byte>> expected{
+        { std::byte{ 'A' } },
+        { std::byte{ 'B' }, std::byte{ 'C' }, std::byte{ 'D' }, std::byte{ 'E' } },
+        { std::byte{ 'F' } }
+    };
+
+    for (const std::size_t block_size : { 1, 2, 4, 5, 7, 12 }) {
+        CAPTURE(block_size);
+        auto input{ stream_from(bytes) };
+        std::vector<std::vector<std::byte>> payloads;
+
+        itch::detail::for_each_block_frame(input, [&](const ByteBuffer payload) {
+            payloads.emplace_back(payload.begin(), payload.end());
+        }, block_size);
+
+        CHECK(payloads == expected);
+    }
+}
+
+TEST_CASE("The block reader accepts the maximum frame across many reads", "[BinaryReader]")
+{
+    constexpr auto payload_size{ std::numeric_limits<std::uint16_t>::max() };
+    constexpr std::size_t block_size{ 17 };
+    std::vector<std::byte> bytes(2 + payload_size, std::byte{ 0xAB });
+    bytes[0] = std::byte{ 0xFF };
+    bytes[1] = std::byte{ 0xFF };
+
+    auto input{ stream_from(bytes) };
+    std::size_t count{};
+    itch::detail::for_each_block_frame(input, [&](const ByteBuffer payload) {
+        ++count;
+        CHECK(std::ranges::equal(payload, ByteBuffer{ bytes }.subspan(2)));
+    }, block_size);
+
+    CHECK(count == 1);
 }
