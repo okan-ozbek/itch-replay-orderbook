@@ -5,8 +5,14 @@
 #ifndef ITCH_REPLAY_ORDERBOOK_ORDERBOOK_H
 #define ITCH_REPLAY_ORDERBOOK_ORDERBOOK_H
 
+#include <algorithm>
+#include <cstdint>
+#include <functional>
 #include <map>
+#include <optional>
+#include <stdexcept>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 using Id = std::uint32_t;
@@ -49,12 +55,13 @@ class Orderbook
 public:
     void add(const Order order)
     {
-        if (order.side == Side::BID) {
+        switch (order.side) {
+        case Side::BID:
             m_bids[order.price].push_back(order);
-        }
-
-        if (order.side == Side::ASK) {
+            break;
+        case Side::ASK:
             m_asks[order.price].push_back(order);
+            break;
         }
 
         m_table[order.id] = order;
@@ -62,56 +69,62 @@ public:
 
     void execute(const Id id, const Quantity quantity)
     {
-        if (const auto it{ m_table.find(id) }; it != m_table.end()) {
-            auto& order{ it->second };
+        const auto indexed_order{ m_table.find(id) };
 
-            if (order.side == Side::BID) {
-                auto& orders{ m_bids[order.price] };
+        if (indexed_order == m_table.end()) {
+            return;
+        }
 
-                const auto& current{
-                    std::find_if(
-                        orders.begin(),
-                        orders.end(),
-                        [&](const auto& o) { return o.id == id; }
+        auto& order{ indexed_order->second };
+
+        const auto apply_fill{
+            [&](auto& levels) {
+                auto& [level, orders]{
+                    *std::find_if(
+                        levels.begin(),
+                        levels.end(),
+                        [price = order.price](const auto& current) { return current.first == price; }
                     )
                 };
 
-                current->fill(quantity);
-
-                if (order.is_filled()) {
-                    orders.erase(current);
+                if (orders.empty()) {
+                    throw std::logic_error{ "Price level is empty" };
                 }
+
+                const auto resting_order = std::find_if(
+                    orders.begin(),
+                    orders.end(),
+                    [id](const Order& candidate) { return candidate.id == id; }
+                );
+
+                if (resting_order == orders.end()) {
+                    throw std::logic_error{ "Indexed order is missing from its price level" };
+                }
+
+                order.fill(quantity);
+                resting_order->quantity = order.quantity;
+
+                if (!order.is_filled()) {
+                    return;
+                }
+
+                orders.erase(resting_order);
 
                 if (orders.empty()) {
-                    m_bids.erase(order.price);
+                    levels.erase(level);
                 }
+
+                m_table.erase(indexed_order);
             }
+        };
 
-            if (order.side == Side::ASK) {
-                auto& orders{ m_asks[order.price] };
-
-                const auto& current{
-                    std::find_if(
-                        orders.begin(),
-                        orders.end(),
-                        [&](const auto& o) { return o.id == id; }
-                    )
-                };
-
-                current->fill(quantity);
-
-                if (order.is_filled()) {
-                    orders.erase(current);
-                }
-
-                if (orders.empty()) {
-                    m_asks.erase(order.price);
-                }
-            }
-
-            order.fill(quantity);
-
-            m_table.erase(it);
+        switch (order.side) {
+        case Side::BID:
+            apply_fill(m_bids);
+            break;
+        case Side::ASK:
+            apply_fill(m_asks);
+            break;
         }
     }
 

@@ -69,6 +69,23 @@ TEST_CASE("Orderbook::best() should return the best price and quantity for the g
         REQUIRE(value->first == 1000100);
         REQUIRE(value->second == 40);
     }
+
+    SECTION("Empty best BID after full execution")
+    {
+        book.add({ 100, 125, 999900, Side::BID });
+
+        book.execute(100, 70);
+
+        const auto value{ book.best(Side::BID) };
+
+        REQUIRE(value.has_value());
+        REQUIRE(value->first == 999900);
+        REQUIRE(value->second == 55);
+
+        book.execute(100, 55);
+
+        REQUIRE_FALSE(book.best(Side::BID).has_value());
+    }
 }
 
 TEST_CASE("Orderbook::execute() should remove orders when filled", "[Orderbook]")
