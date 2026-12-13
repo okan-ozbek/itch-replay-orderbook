@@ -1,0 +1,57 @@
+CMAKE_MINIMUM_REQUIRED(VERSION 3.10)
+
+PROJECT(itch_replay_orderbook LANGUAGES CXX)
+
+FIND_PACKAGE(Threads REQUIRED)
+
+ADD_EXECUTABLE(
+    itch_replay
+    app/main.cpp
+    include/orderbook.h
+)
+
+TARGET_COMPILE_FEATURES(itch_replay PRIVATE cxx_std_23)
+TARGET_LINK_LIBRARIES(itch_replay PRIVATE Threads::Threads)
+
+INCLUDE(FetchContent)
+FETCHCONTENT_DECLARE(
+    Catch2
+    GIT_REPOSITORY https://github.com/catchorg/Catch2.git
+    GIT_TAG v3.8.1
+)
+FETCHCONTENT_MAKEAVAILABLE(Catch2)
+
+ADD_EXECUTABLE(
+    itch_replay_tests
+    tests/test_orderbook.cpp
+    tests/test_binary_reader.cpp
+    tests/test_itch_decoder.cpp
+)
+TARGET_COMPILE_FEATURES(itch_replay_tests PRIVATE cxx_std_23)
+TARGET_LINK_LIBRARIES(itch_replay_tests PRIVATE Catch2::Catch2WithMain Threads::Threads)
+
+INCLUDE(CTest)
+INCLUDE("${catch2_SOURCE_DIR}/extras/Catch.cmake")
+catch_discover_tests(itch_replay_tests)
+
+OPTION(ITCH_BUILD_BENCHMARKS "Build the ITCH replay benchmarks" OFF)
+
+IF(ITCH_BUILD_BENCHMARKS)
+    SET(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "Build Google Benchmark tests" FORCE)
+    SET(BENCHMARK_ENABLE_INSTALL OFF CACHE BOOL "Install Google Benchmark" FORCE)
+    FETCHCONTENT_DECLARE(
+        GoogleBenchmark
+        GIT_REPOSITORY https://github.com/google/benchmark.git
+        GIT_TAG v1.9.4
+        GIT_SHALLOW TRUE
+    )
+    FETCHCONTENT_MAKEAVAILABLE(GoogleBenchmark)
+
+    ADD_EXECUTABLE(
+        itch_replay_bench
+        benchmarks/book_updates.cpp
+    )
+
+    TARGET_COMPILE_FEATURES(itch_replay_bench PRIVATE cxx_std_23)
+    TARGET_LINK_LIBRARIES(itch_replay_bench PRIVATE benchmark::benchmark Threads::Threads)
+ENDIF()
