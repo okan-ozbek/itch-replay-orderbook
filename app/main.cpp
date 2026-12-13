@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "../include/indexed_orderbook.h"
 #include "../include/inspect.h"
 #include "../include/replay.h"
 
@@ -27,7 +28,8 @@ enum class BookImplementation
 {
     MAP,
     SORTED_VECTOR,
-    PRICE_LADDER
+    PRICE_LADDER,
+    INDEXED_LADDER
 };
 
 struct ReplayOptions
@@ -91,7 +93,7 @@ ReplayOptions parse_replay_options(const int argc, char* argv[])
             throw std::runtime_error{ std::format("Unknown replay option '{}'", option) };
         }
         if (index + 1 == argc) {
-            throw std::runtime_error{ "--book requires map, sorted-vector, or price-ladder" };
+            throw std::runtime_error{ "--book requires map, sorted-vector, price-ladder, or indexed-ladder" };
         }
 
         const std::string_view book{ argv[index + 1] };
@@ -104,8 +106,13 @@ ReplayOptions parse_replay_options(const int argc, char* argv[])
         else if (book == "price-ladder") {
             options.book = BookImplementation::PRICE_LADDER;
         }
+        else if (book == "indexed-ladder") {
+            options.book = BookImplementation::INDEXED_LADDER;
+        }
         else {
-            throw std::runtime_error{ std::format("Unknown book '{}'. Use map, sorted-vector, or price-ladder", book) };
+            throw std::runtime_error{
+                std::format("Unknown book '{}'. Use map, sorted-vector, price-ladder, or indexed-ladder", book)
+            };
         }
     }
 
@@ -195,7 +202,8 @@ int main(const int argc, char* argv[])
         (inspect_mode && argc != 3) ||
         (!inspect_mode && argc > 2 && std::string_view{ argv[2] }.starts_with("--"))
     ) {
-        std::cerr << "Usage: itch_replay <itch-file> [symbol [--book map|sorted-vector|price-ladder] [--at HH:MM[:SS]]...]\n"
+        std::cerr << "Usage: itch_replay <itch-file> [symbol [--book map|sorted-vector|price-ladder|indexed-ladder]"
+                     " [--at HH:MM[:SS]]...]\n"
                      "       itch_replay --inspect <itch-file>\n";
         return EXIT_FAILURE;
     }
@@ -215,6 +223,9 @@ int main(const int argc, char* argv[])
             }
             else if (book == BookImplementation::PRICE_LADDER) {
                 print_symbol_replay<PriceLadderOrderbook>(input, symbol, std::move(checkpoint_times));
+            }
+            else if (book == BookImplementation::INDEXED_LADDER) {
+                print_symbol_replay<IndexedLadderOrderbook>(input, symbol, std::move(checkpoint_times));
             }
             else {
                 print_symbol_replay<Orderbook>(input, symbol, std::move(checkpoint_times));

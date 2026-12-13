@@ -44,6 +44,10 @@ itch_replay data/itch/12302019.NASDAQ_ITCH50 AAPL --book price-ladder --at 10:00
 
 **Done when** all three agree on displayed orders, price-level quantities, and best bid and ask.
 
+### Indexed ladder
+
+Select `--book indexed-ladder` to use the ladder with pooled order slots and a flat order-reference index. Each price level links its orders in arrival order and keeps a running share total. An execution, cancel, or delete can reach its order directly and remove it without shifting other orders at that price. The book rejects a second add for an already active reference.
+
 ## 4. Measure and document the trade-offs
 
 Use a separate Google Benchmark target. Measure decoding alone, book updates on the same predecoded events, and in-memory replay from framed bytes to book updates. Give every book the same starting state and input. Keep disk reads and snapshot output outside these timings.
@@ -52,7 +56,7 @@ Use repeated Release runs on the same machine. Compare real session windows and 
 
 **Done when** someone can clone the repository, run the tests and fixture demo, and reproduce the three-way comparison.
 
-### Compare all three books on AAPL
+### Compare book implementations on AAPL
 
 Enable the optional Google Benchmark target in a Release build.
 
@@ -64,7 +68,7 @@ cmake --build build-benchmarks --config Release --target itch_replay_bench
 Run the benchmark from the repository root with the extracted capture and a symbol. Use `build-benchmarks/Release/` for the executable when using a multi-configuration generator such as Visual Studio.
 
 ```sh
-build-benchmarks/itch_replay_bench data/itch/12302019.NASDAQ_ITCH50 AAPL --benchmark_repetitions=5 --benchmark_min_time=1s --benchmark_enable_random_interleaving=true --benchmark_out=data/itch/map-vs-sorted-vector-vs-price-ladder.json --benchmark_out_format=json
+build-benchmarks/itch_replay_bench data/itch/12302019.NASDAQ_ITCH50 AAPL --benchmark_repetitions=5 --benchmark_min_time=1s --benchmark_enable_random_interleaving=true --benchmark_out=data/itch/all-book-updates.json --benchmark_out_format=json
 ```
 
 The benchmark decodes the chosen symbol's ITCH messages into order events once before timing. Each iteration starts with an empty book and applies the same sequence of events. Each run uses one thread, and interleaving mixes the repetitions. Compare the median `items_per_second` for each book. File reads, decoding, book construction and destruction, and quote printing are outside the timed loop. Use `--benchmark_filter=book_updates/map` to time the map by itself.

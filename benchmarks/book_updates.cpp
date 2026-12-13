@@ -15,6 +15,7 @@
 
 #include <benchmark/benchmark.h>
 
+#include "../include/indexed_orderbook.h"
 #include "../include/replay.h"
 
 namespace {
@@ -172,6 +173,11 @@ int main(int argc, char* argv[])
 
         register_book_benchmark<PriceLadderOrderbook, itch::detail::PriceLadderBook<CountingAllocator>>(
             "book_updates/price-ladder",
+            std::span{ events }
+        );
+
+        register_book_benchmark<IndexedLadderOrderbook, itch::detail::IndexedLadderBook<CountingAllocator>>(
+            "book_updates/indexed-ladder",
             std::span{ events }
         );
 

@@ -5,11 +5,15 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <tuple>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 
+#include "../include/indexed_orderbook.h"
 #include "../include/order_event.h"
 #include "../include/orderbook.h"
 
@@ -212,7 +216,7 @@ TEST_CASE("Orderbook::replace() transfers the order to a new reference", "[Order
     }
 }
 
-TEST_CASE("All three books agree after every order event", "[Orderbook]")
+TEST_CASE("All books agree after every order event", "[Orderbook]")
 {
     constexpr std::array<itch::OrderEvent, 20> events{
         Order{ 101, 100, 100, Side::BID },
@@ -240,6 +244,7 @@ TEST_CASE("All three books agree after every order event", "[Orderbook]")
     Orderbook map;
     SortedVectorOrderbook sorted_vector;
     PriceLadderOrderbook ladder;
+    IndexedLadderOrderbook indexed_ladder;
 
     const auto order_fields = [](const Order& order) {
         return std::tie(order.id, order.quantity, order.price, order.side);
@@ -250,16 +255,20 @@ TEST_CASE("All three books agree after every order event", "[Orderbook]")
         itch::apply_order_event(events[index], map);
         itch::apply_order_event(events[index], sorted_vector);
         itch::apply_order_event(events[index], ladder);
+        itch::apply_order_event(events[index], indexed_ladder);
 
         CHECK(sorted_vector.best(Side::BID) == map.best(Side::BID));
         CHECK(sorted_vector.best(Side::ASK) == map.best(Side::ASK));
         CHECK(ladder.best(Side::BID) == map.best(Side::BID));
         CHECK(ladder.best(Side::ASK) == map.best(Side::ASK));
+        CHECK(indexed_ladder.best(Side::BID) == map.best(Side::BID));
+        CHECK(indexed_ladder.best(Side::ASK) == map.best(Side::ASK));
 
         for (Price price{ 96 }; price <= 112; ++price) {
             CAPTURE(price);
             CHECK(std::ranges::equal(sorted_vector.find(price), map.find(price), {}, order_fields, order_fields));
             CHECK(std::ranges::equal(ladder.find(price), map.find(price), {}, order_fields, order_fields));
+            CHECK(std::ranges::equal(indexed_ladder.find(price), map.find(price), {}, order_fields, order_fields));
         }
     }
 
@@ -304,4 +313,43 @@ TEST_CASE("The price ladder keeps the best quotes across bitmap words and its or
 
     CHECK((ladder.best(Side::BID) == BestQuote{ { 0, 50 } }));
     CHECK_FALSE(ladder.best(Side::ASK).has_value());
+}
+
+TEST_CASE("The indexed ladder preserves FIFO order through index growth and slot reuse", "[Orderbook]")
+{
+    constexpr Price price{ 999900 };
+    constexpr Price fallback_price{ 999901 };
+    std::vector<OrderReference> references{ 0, std::numeric_limits<OrderReference>::max() };
+
+    for (OrderReference index{ 1 }; index <= 512; ++index) {
+        references.push_back(index << 32);
+    }
+
+    Orderbook map;
+    IndexedLadderOrderbook indexed;
+
+    for (const auto reference : references) {
+        map.add({ reference, 10, price, Side::BID });
+        indexed.add({ reference, 10, price, Side::BID });
+    }
+    for (std::size_t index{}; index < references.size(); index += 2) {
+        map.remove(references[index]);
+        indexed.remove(references[index]);
+    }
+    for (std::size_t index{ 1 }; index < references.size(); index += 2) {
+        const auto price_after_replace{ index % 4 == 1 ? price : fallback_price };
+        map.replace(references[index], index, 25, price_after_replace);
+        indexed.replace(references[index], index, 25, price_after_replace);
+    }
+
+    CHECK_THROWS_WITH(indexed.replace(1, 3, 10, price), "Replacement order reference already exists");
+    CHECK_THROWS_WITH(indexed.execute(1, 26), "Fill quantity exceeds order quantity");
+
+    const auto order_fields = [](const Order& order) {
+        return std::tie(order.id, order.quantity, order.price, order.side);
+    };
+    CHECK(std::ranges::equal(indexed.find(price), map.find(price), {}, order_fields, order_fields));
+    CHECK(std::ranges::equal(indexed.find(fallback_price), map.find(fallback_price), {}, order_fields, order_fields));
+    CHECK(indexed.best(Side::BID) == map.best(Side::BID));
+    CHECK_FALSE(indexed.best(Side::ASK).has_value());
 }
