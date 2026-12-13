@@ -6,7 +6,6 @@ ADD_EXECUTABLE(
     itch_replay
     app/main.cpp
     include/orderbook.h
-    src/orderbook.cpp
 )
 
 TARGET_COMPILE_FEATURES(itch_replay PRIVATE cxx_std_23)

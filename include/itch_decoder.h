@@ -50,15 +50,15 @@ struct OrderReplacement
 
 namespace itch {
 
-inline constexpr std::byte add_order_type{ 0x41 };
-inline constexpr std::byte execute_order_with_price_type{ 0x43 };
-inline constexpr std::byte delete_order_type{ 0x44 };
-inline constexpr std::byte execute_order_type{ 0x45 };
-inline constexpr std::byte attributed_add_order_type{ 0x46 };
-inline constexpr std::byte stock_directory_type{ 0x52 };
-inline constexpr std::byte system_event_type{ 0x53 };
-inline constexpr std::byte replace_order_type{ 0x55 };
-inline constexpr std::byte cancel_order_type{ 0x58 };
+inline constexpr std::byte add_order_type{ 'A' };
+inline constexpr std::byte execute_order_with_price_type{ 'C' };
+inline constexpr std::byte delete_order_type{ 'D' };
+inline constexpr std::byte execute_order_type{ 'E' };
+inline constexpr std::byte attributed_add_order_type{ 'F' };
+inline constexpr std::byte stock_directory_type{ 'R' };
+inline constexpr std::byte system_event_type{ 'S' };
+inline constexpr std::byte replace_order_type{ 'U' };
+inline constexpr std::byte cancel_order_type{ 'X' };
 
 } // namespace itch
 

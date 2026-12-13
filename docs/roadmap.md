@@ -16,6 +16,8 @@ Store the December 30, 2019 capture at `data/itch/12302019.NASDAQ_ITCH50.gz` (3,
 
 The archive passed gzip integrity validation. The SHA-256 computed from the downloaded archive is `ef03df46a27e6bda4dead017f84c2e3979df7211f02c7868b51d53fceb99c689`. Nasdaq's published MD5 link returned HTTP 404.
 
+Extract the archive into `data/itch/` before running the CLI. To stream the session from the start and print the final quote for `AAPL`, run `itch_replay data/itch/12302019.NASDAQ_ITCH50 AAPL` from the repository root using the built executable. The Stock Directory supplies the stock locate, and replay keeps a book only for the selected symbol.
+
 ## 3. Add two alternatives behind the same book interface
 
 | Implementation | Price-level storage | Question to test |

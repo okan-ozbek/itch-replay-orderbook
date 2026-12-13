@@ -2,11 +2,14 @@
 #include <array>
 #include <cstddef>
 #include <span>
+#include <sstream>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 
 #include "../include/itch_decoder.h"
 #include "../include/orderbook.h"
@@ -21,23 +24,28 @@ constexpr std::array order_reference_bytes{
 
 constexpr auto make_add_order_payload()
 {
-    std::array<std::byte, 36> payload{ std::byte{ 0x41 } };
+    std::array<std::byte, 36> payload{ std::byte{ 'A' } };
+
     constexpr std::size_t order_reference_offset{ 11 };
+
     std::ranges::copy(order_reference_bytes, payload.begin() + order_reference_offset);
 
     constexpr std::size_t shares_offset{ 20 };
     constexpr std::array shares{
         std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x64 }
     };
+
     std::ranges::copy(shares, payload.begin() + shares_offset);
 
     constexpr std::size_t side_offset{ 19 };
+
     payload[side_offset] = std::byte{ 0x42 };
 
     constexpr std::size_t price_offset{ 32 };
     constexpr std::array price{
         std::byte{ 0x00 }, std::byte{ 0x0F }, std::byte{ 0x41 }, std::byte{ 0xDC }
     };
+
     std::ranges::copy(price, payload.begin() + price_offset);
 
     return payload;
@@ -45,14 +53,17 @@ constexpr auto make_add_order_payload()
 
 constexpr auto make_execute_order_payload()
 {
-    std::array<std::byte, 31> payload{ std::byte{ 0x45 } };
+    std::array<std::byte, 31> payload{ std::byte{ 'E' } };
+
     constexpr std::size_t order_reference_offset{ 11 };
+
     std::ranges::copy(order_reference_bytes, payload.begin() + order_reference_offset);
 
     constexpr std::size_t executed_shares_offset{ 19 };
     constexpr std::array executed_shares{
         std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x1E }
     };
+
     std::ranges::copy(executed_shares, payload.begin() + executed_shares_offset);
 
     return payload;
@@ -66,11 +77,14 @@ constexpr auto make_add_execute_frames()
     constexpr std::array execute_prefix{ std::byte{ 0x00 }, std::byte{ 0x1F } };
     constexpr auto add_frame_size{ add_prefix.size() + add_order.size() };
     constexpr auto execute_frame_size{ execute_prefix.size() + execute_order.size() };
+
     std::array<std::byte, add_frame_size + execute_frame_size> frames{};
 
     auto write_position{ std::ranges::copy(add_prefix, frames.begin()).out };
+
     write_position = std::ranges::copy(add_order, write_position).out;
     write_position = std::ranges::copy(execute_prefix, write_position).out;
+
     std::ranges::copy(execute_order, write_position);
 
     return frames;
@@ -83,9 +97,11 @@ constexpr std::array replacement_reference_bytes{
 
 constexpr auto make_replace_order_payload()
 {
-    std::array<std::byte, 35> payload{ std::byte{ 0x55 } };
+    std::array<std::byte, 35> payload{ std::byte{ 'U' } };
+
     constexpr std::size_t old_reference_offset{ 11 };
     constexpr std::size_t new_reference_offset{ 19 };
+
     std::ranges::copy(order_reference_bytes, payload.begin() + old_reference_offset);
     std::ranges::copy(replacement_reference_bytes, payload.begin() + new_reference_offset);
 
@@ -93,12 +109,14 @@ constexpr auto make_replace_order_payload()
     constexpr std::array shares{
         std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x28 }
     };
+
     std::ranges::copy(shares, payload.begin() + shares_offset);
 
     constexpr std::size_t price_offset{ 31 };
     constexpr std::array price{
         std::byte{ 0x00 }, std::byte{ 0x0F }, std::byte{ 0x42 }, std::byte{ 0x40 }
     };
+
     std::ranges::copy(price, payload.begin() + price_offset);
 
     return payload;
@@ -106,30 +124,40 @@ constexpr auto make_replace_order_payload()
 
 constexpr auto make_attributed_add_order_payload()
 {
-    auto add_order{ make_add_order_payload() };
-    add_order.front() = std::byte{ 0x46 };
     constexpr std::array attribution{
-        std::byte{ 0x54 }, std::byte{ 0x45 }, std::byte{ 0x53 }, std::byte{ 0x54 }
+        std::byte{ 'T' }, std::byte{ 'E' }, std::byte{ 'S' }, std::byte{ 'T' }
     };
+
+    auto add_order{ make_add_order_payload() };
+
+    add_order.front() = std::byte{ 'F' };
+
     std::array<std::byte, add_order.size() + attribution.size()> payload{};
+
     const auto after_order{ std::ranges::copy(add_order, payload.begin()).out };
+
     std::ranges::copy(attribution, after_order);
+
     return payload;
 }
 
 constexpr auto make_priced_execution_payload()
 {
-    const auto execution{ make_execute_order_payload() };
-    std::array<std::byte, 36> payload{};
-    std::ranges::copy(execution, payload.begin());
-    payload.front() = std::byte{ 0x43 };
+    constexpr auto execution{ make_execute_order_payload() };
     constexpr std::size_t printable_offset{ 31 };
-    payload[printable_offset] = std::byte{ 0x4E };
     constexpr std::size_t price_offset{ 32 };
     constexpr std::array execution_price{
         std::byte{ 0x00 }, std::byte{ 0x0F }, std::byte{ 0x42 }, std::byte{ 0x40 }
     };
+
+    std::array<std::byte, 36> payload{};
+    std::ranges::copy(execution, payload.begin());
+
+    payload.front() = std::byte{ 'C' };
+    payload[printable_offset] = std::byte{ 'N' };
+
     std::ranges::copy(execution_price, payload.begin() + price_offset);
+
     return payload;
 }
 
@@ -137,31 +165,43 @@ constexpr void set_stock_locate(const std::span<std::byte> payload, const StockL
 {
     constexpr std::size_t locate_offset{ 1 };
     constexpr unsigned int byte_radix{ 256 };
+
     const auto locate_bytes{ payload.subspan(locate_offset, sizeof(StockLocate)) };
+
     locate_bytes.front() = static_cast<std::byte>(locate / byte_radix);
     locate_bytes.back() = static_cast<std::byte>(locate % byte_radix);
 }
 
 constexpr auto make_stock_directory_payload(const StockLocate locate, const std::string_view symbol)
 {
-    std::array<std::byte, 39> payload{ std::byte{ 0x52 } };
+    std::array<std::byte, 39> payload{ std::byte{ 'R' } };
+
     set_stock_locate(payload, locate);
+
     constexpr std::size_t symbol_offset{ 11 };
     constexpr std::size_t symbol_size{ 8 };
     const auto symbol_bytes{ std::span{ payload }.subspan(symbol_offset, symbol_size) };
+
     std::ranges::fill(symbol_bytes, std::byte{ 0x20 });
     std::ranges::transform(symbol, symbol_bytes.begin(), [](const char character) {
         return static_cast<std::byte>(character);
     });
+
     return payload;
 }
 
 void append_frame(std::vector<std::byte>& frames, const ByteBuffer payload)
 {
     constexpr std::size_t byte_radix{ 256 };
+
     frames.push_back(static_cast<std::byte>(payload.size() / byte_radix));
     frames.push_back(static_cast<std::byte>(payload.size() % byte_radix));
     frames.insert(frames.end(), payload.begin(), payload.end());
+}
+
+std::istringstream frame_stream(const ByteBuffer frames)
+{
+    return std::istringstream{ std::string{ reinterpret_cast<const char*>(frames.data()), frames.size() } };
 }
 
 } // namespace
@@ -169,15 +209,15 @@ void append_frame(std::vector<std::byte>& frames, const ByteBuffer payload)
 TEST_CASE("Add Order decoder reads the fields needed by the order book", "[ItchDecoder]")
 {
     auto payload{ make_add_order_payload() };
+    const auto [reference, shares, price, side]{ decode_add_order(payload) };
 
-    const auto order{ decode_add_order(payload) };
-    CHECK(order.reference == OrderReference{ 0x0000000100000065 });
-    CHECK(order.shares == 100);
-    CHECK(order.side == Side::BID);
-    CHECK(order.price == 999900);
+    CHECK(reference == OrderReference{ 0x0000000100000065 });
+    CHECK(shares == 100);
+    CHECK(side == Side::BID);
+    CHECK(price == 999900);
 
     constexpr std::size_t side_offset{ 19 };
-    payload[side_offset] = std::byte{ 0x53 };
+    payload[side_offset] = std::byte{ 'S' };
 
     CHECK(decode_add_order(payload).side == Side::ASK);
 }
@@ -185,10 +225,10 @@ TEST_CASE("Add Order decoder reads the fields needed by the order book", "[ItchD
 TEST_CASE("Order Executed decoder reads the order reference and executed shares", "[ItchDecoder]")
 {
     constexpr auto payload{ make_execute_order_payload() };
+    const auto [reference, shares]{ decode_execute_order(payload) };
 
-    const auto execution{ decode_execute_order(payload) };
-    CHECK(execution.reference == OrderReference{ 0x0000000100000065 });
-    CHECK(execution.shares == 30);
+    CHECK(reference == OrderReference{ 0x0000000100000065 });
+    CHECK(shares == 30);
 }
 
 TEST_CASE("A framed Add Order followed by Order Executed reduces the best bid", "[Replay]")
@@ -199,6 +239,7 @@ TEST_CASE("A framed Add Order followed by Order Executed reduces the best bid", 
     replay(frames, book);
 
     const auto bid{ book.best(Side::BID) };
+
     REQUIRE(bid.has_value());
     CHECK(bid->first == 999900);
     CHECK(bid->second == 70);
@@ -210,7 +251,7 @@ TEST_CASE("A framed Order Cancel reduces the best bid after an execution", "[Rep
     constexpr auto add_execute_frames{ make_add_execute_frames() };
     constexpr std::array cancel_prefix{ std::byte{ 0x00 }, std::byte{ 0x17 } };
 
-    std::array<std::byte, 23> cancel_order{ std::byte{ 0x58 } };
+    std::array<std::byte, 23> cancel_order{ std::byte{ 'X' } };
     constexpr std::size_t order_reference_offset{ 11 };
     std::ranges::copy(order_reference_bytes, cancel_order.begin() + order_reference_offset);
 
@@ -229,6 +270,7 @@ TEST_CASE("A framed Order Cancel reduces the best bid after an execution", "[Rep
     replay(frames, book);
 
     const auto bid{ book.best(Side::BID) };
+
     REQUIRE(bid.has_value());
     CHECK(bid->first == 999900);
     CHECK(bid->second == 50);
@@ -275,6 +317,7 @@ TEST_CASE("A framed Order Delete exposes the next best bid", "[Replay]")
     replay(frames, book);
 
     const auto bid{ book.best(Side::BID) };
+
     REQUIRE(bid.has_value());
     CHECK(bid->first == 999800);
     CHECK(bid->second == 40);
@@ -287,11 +330,11 @@ TEST_CASE("Order Replace decoder reads both references, shares, and price", "[It
 
     SECTION("Valid payload")
     {
-        const auto replacement{ decode_replace_order(payload) };
-        CHECK(replacement.old_reference == OrderReference{ 0x0000000100000065 });
-        CHECK(replacement.new_reference == OrderReference{ 0x0000000200000066 });
-        CHECK(replacement.shares == 40);
-        CHECK(replacement.price == 1000000);
+        const auto [old_reference, new_reference, shares, price]{ decode_replace_order(payload) };
+        CHECK(old_reference == OrderReference{ 0x0000000100000065 });
+        CHECK(new_reference == OrderReference{ 0x0000000200000066 });
+        CHECK(shares == 40);
+        CHECK(price == 1000000);
     }
 
     SECTION("Truncated payload")
@@ -343,6 +386,7 @@ TEST_CASE("Replay applies a fill to the replacement order reference", "[Replay]"
     replay(frames, book);
 
     const auto bid{ book.best(Side::BID) };
+
     REQUIRE(bid.has_value());
     CHECK(bid->first == 1000000);
     CHECK(bid->second == 30);
@@ -355,10 +399,10 @@ TEST_CASE("Replay applies a priced execution at the resting price", "[Replay]")
     constexpr auto add_order{ make_add_order_payload() };
     constexpr auto priced_execution{ make_priced_execution_payload() };
 
-    const auto execution{ decode_execute_order_with_price(priced_execution) };
-    CHECK(execution.reference == OrderReference{ 0x0000000100000065 });
-    CHECK(execution.shares == 30);
-    CHECK(execution.execution_price == 1000000);
+    const auto [reference, shares, execution_price]{ decode_execute_order_with_price(priced_execution) };
+    CHECK(reference == OrderReference{ 0x0000000100000065 });
+    CHECK(shares == 30);
+    CHECK(execution_price == 1000000);
 
     std::vector<std::byte> frames;
     append_frame(frames, add_order);
@@ -386,10 +430,13 @@ TEST_CASE("Replay routes attributed adds and executions to their stock locate", 
 
     auto alpha_order{ make_add_order_payload() };
     set_stock_locate(alpha_order, alpha_locate);
+
     auto beta_order{ make_attributed_add_order_payload() };
     set_stock_locate(beta_order, beta_locate);
+
     constexpr std::size_t reference_offset{ 11 };
     std::ranges::copy(replacement_reference_bytes, beta_order.begin() + reference_offset);
+
     constexpr std::size_t side_offset{ 19 };
     beta_order[side_offset] = std::byte{ 0x53 };
 
@@ -408,33 +455,119 @@ TEST_CASE("Replay routes attributed adds and executions to their stock locate", 
     replay(frames, books);
 
     REQUIRE(books.size() == 2);
-    auto& alpha{ books.at(alpha_locate) };
-    auto& beta{ books.at(beta_locate) };
-    CHECK(alpha.symbol == "ALPHA");
-    CHECK(beta.symbol == "BETA");
+    auto&[alpha_symbol, alpha_book]{ books.at(alpha_locate) };
+    auto&[beta_symbol, beta_book]{ books.at(beta_locate) };
+    CHECK(alpha_symbol == "ALPHA");
+    CHECK(beta_symbol == "BETA");
 
-    const auto alpha_bid{ alpha.book.best(Side::BID) };
-    const auto beta_ask{ beta.book.best(Side::ASK) };
+    const auto alpha_bid{ alpha_book.best(Side::BID) };
+    const auto beta_ask{ beta_book.best(Side::ASK) };
+
     REQUIRE(alpha_bid.has_value());
     REQUIRE(beta_ask.has_value());
     CHECK(alpha_bid->first == 999900);
     CHECK(alpha_bid->second == 70);
     CHECK(beta_ask->first == 999900);
     CHECK(beta_ask->second == 100);
-    CHECK_FALSE(alpha.book.best(Side::ASK).has_value());
-    CHECK_FALSE(beta.book.best(Side::BID).has_value());
+    CHECK_FALSE(alpha_book.best(Side::ASK).has_value());
+    CHECK_FALSE(beta_book.best(Side::BID).has_value());
 }
 
 TEST_CASE("Symbol replay rejects an order without a directory entry", "[Replay]")
 {
     auto add_order{ make_add_order_payload() };
+
     set_stock_locate(add_order, StockLocate{ 0x0102 });
+
     std::vector<std::byte> frames;
     append_frame(frames, add_order);
 
     SymbolOrderbooks books{};
+
     REQUIRE_THROWS_AS(replay(frames, books), std::runtime_error);
     CHECK(books.empty());
+}
+
+TEST_CASE("Streaming replay applies only the selected symbol's displayed order updates", "[Replay]")
+{
+    constexpr StockLocate alpha_locate{ 1 };
+    constexpr StockLocate beta_locate{ 2 };
+    constexpr auto alpha_directory{ make_stock_directory_payload(alpha_locate, "ALPHA") };
+    constexpr auto beta_directory{ make_stock_directory_payload(beta_locate, "BETA") };
+    constexpr std::array<std::byte, 35> decline_levels{ std::byte{ 'V' } };
+
+    auto alpha_order{ make_add_order_payload() };
+    set_stock_locate(alpha_order, alpha_locate);
+    auto beta_order{ make_add_order_payload() };
+    set_stock_locate(beta_order, beta_locate);
+
+    auto alpha_execution{ make_execute_order_payload() };
+    set_stock_locate(alpha_execution, alpha_locate);
+    auto beta_execution{ make_execute_order_payload() };
+    set_stock_locate(beta_execution, beta_locate);
+    constexpr std::size_t executed_shares_low_byte{ 22 };
+    beta_execution[executed_shares_low_byte] = std::byte{ 101 }; // Would overfill BETA's 100 shares.
+
+    std::array<std::byte, 44> non_cross_trade{ std::byte{ 'P' } };
+    set_stock_locate(non_cross_trade, alpha_locate);
+
+    std::vector<std::byte> frames;
+    append_frame(frames, decline_levels);
+    append_frame(frames, alpha_directory);
+    append_frame(frames, beta_directory);
+    append_frame(frames, alpha_order);
+    append_frame(frames, beta_order);
+    append_frame(frames, non_cross_trade);
+    append_frame(frames, beta_execution);
+    append_frame(frames, alpha_execution);
+
+    auto input{ frame_stream(frames) };
+    auto book{ replay_symbol(input, "ALPHA") };
+    const auto bid{ book.best(Side::BID) };
+    
+    REQUIRE(bid.has_value());
+    CHECK(bid->first == 999900);
+    CHECK(bid->second == 70);
+    CHECK_FALSE(book.best(Side::ASK).has_value());
+}
+
+TEST_CASE("Streaming symbol replay reports invalid input", "[Replay]")
+{
+    constexpr StockLocate alpha_locate{ 1 };
+    constexpr auto alpha_directory{ make_stock_directory_payload(alpha_locate, "ALPHA") };
+    std::vector<std::byte> frames;
+    append_frame(frames, alpha_directory);
+
+    SECTION("The requested symbol is absent")
+    {
+        auto input{ frame_stream(frames) };
+        CHECK_THROWS_WITH(replay_symbol(input, "BETA"), "Symbol 'BETA' is absent from the Stock Directory");
+    }
+
+    SECTION("An unknown message is reported before stock routing")
+    {
+        constexpr std::array payload{ std::byte{ 'Z' }, std::byte{ 0 }, std::byte{ 2 } };
+        append_frame(frames, payload);
+        auto input{ frame_stream(frames) };
+        CHECK_THROWS_WITH(replay_symbol(input, "ALPHA"), "Unsupported ITCH message type in replay (0x5A)");
+    }
+
+    SECTION("An update has no preceding directory entry")
+    {
+        auto order{ make_add_order_payload() };
+        set_stock_locate(order, StockLocate{ 2 });
+        append_frame(frames, order);
+        auto input{ frame_stream(frames) };
+        CHECK_THROWS_WITH(replay_symbol(input, "ALPHA"), "ITCH message has no Stock Directory entry for its stock locate");
+    }
+
+    SECTION("A later frame ends partway through its payload")
+    {
+        append_frame(frames, make_add_order_payload());
+        frames.pop_back();
+        auto input{ frame_stream(frames) };
+        CHECK_THROWS_WITH(replay_symbol(input, "ALPHA"), "Incomplete frame payload");
+    }
 }
 
 TEST_CASE("Replay stops at a zero-length frame", "[Replay]")

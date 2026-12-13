@@ -2,7 +2,6 @@
 // Created by Okan Özbek on 11/12/2026.
 //
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdlib>
 #include <exception>
@@ -12,40 +11,19 @@
 #include <numeric>
 #include <stdexcept>
 #include <string_view>
-#include <utility>
-#include <vector>
 
 #include "../include/inspect.h"
 #include "../include/replay.h"
 
 namespace {
 
-std::vector<std::byte> read_file(const char* path)
+std::ifstream open_input(const char* path)
 {
-    std::ifstream input{ path, std::ios::binary | std::ios::ate };
-
+    std::ifstream input{ path, std::ios::binary };
     if (!input) {
         throw std::runtime_error{ std::format("Could not open '{}'", path) };
     }
-
-    const std::streamoff size{ input.tellg() };
-
-    if (!std::in_range<std::size_t>(size) || !std::in_range<std::streamsize>(size)) {
-        throw std::runtime_error{ std::format("Could not determine a readable size for '{}'", path) };
-    }
-
-    std::vector<std::byte> bytes(size);
-    input.seekg(0);
-
-    if (!bytes.empty()) {
-        input.read(reinterpret_cast<char*>(bytes.data()), size);
-    }
-
-    if (!input) {
-        throw std::runtime_error{ std::format("Could not read '{}'", path) };
-    }
-
-    return bytes;
+    return input;
 }
 
 void print_quote(std::string_view label, Side side, Orderbook& book)
@@ -63,22 +41,6 @@ void print_quotes(Orderbook& book)
 {
     print_quote("BID", Side::BID, book);
     print_quote("ASK", Side::ASK, book);
-}
-
-void print_symbol_quotes(const ByteBuffer bytes, const std::string_view symbol)
-{
-    SymbolOrderbooks books{};
-    replay(bytes, books);
-
-    const auto entry = std::ranges::find_if(books, [symbol](const auto& item) {
-        return item.second.symbol == symbol;
-    });
-    if (entry == books.end()) {
-        throw std::runtime_error{ std::format("Symbol '{}' is absent from the Stock Directory", symbol) };
-    }
-
-    std::cout << std::format("Symbol: {}\n", entry->second.symbol);
-    print_quotes(entry->second.book);
 }
 
 void print_message_counts(const MessageCounts& counts)
@@ -102,44 +64,39 @@ void print_message_counts(const MessageCounts& counts)
     }
 }
 
-void inspect_file(const char* path)
-{
-    std::ifstream input{ path, std::ios::binary };
-    if (!input) {
-        throw std::runtime_error{ std::format("Could not open '{}'", path) };
-    }
-
-    print_message_counts(inspect(input));
-}
-
 } // namespace
 
 int main(const int argc, char* argv[])
 {
     const bool inspect_mode{ argc > 1 && std::string_view{ argv[1] } == "--inspect" };
-    if ((argc != 2 && argc != 3) || (inspect_mode && argc != 3)) {
-        std::cerr << "Usage: itch_replay <itch-file> [symbol]\n"
-                     "       itch_replay --inspect <itch-file>\n";
+
+    if (
+        (argc != 2 && argc != 3) ||
+        (inspect_mode && argc != 3)
+    ) {
+        std::cerr << "Usage: itch_replay <itch-file> [symbol]\n       itch_replay --inspect <itch-file>\n";
         return EXIT_FAILURE;
     }
 
     try {
+        auto input{ open_input(inspect_mode ? argv[2] : argv[1]) };
+
         if (inspect_mode) {
-            inspect_file(argv[2]);
-            return EXIT_SUCCESS;
+            print_message_counts(inspect(input));
         }
-
-        const auto bytes{ read_file(argv[1]) };
-        std::cout << std::format("Read {} bytes\n", bytes.size());
-
-        if (argc == 3) {
-            print_symbol_quotes(bytes, argv[2]);
-        } else {
-            Orderbook book{};
-            replay(bytes, book);
+        else if (argc == 3) {
+            const std::string_view symbol{ argv[2] };
+            auto book{ replay_symbol(input, symbol) };
+            std::cout << std::format("Symbol: {}\n", symbol);
             print_quotes(book);
         }
-    } catch (const std::exception& error) {
+        else {
+            Orderbook book{};
+            replay(input, book);
+            print_quotes(book);
+        }
+    }
+    catch (const std::exception& error) {
         std::cerr << std::format("{} failed: {}\n", inspect_mode ? "Inspection" : "Replay", error.what());
 
         return EXIT_FAILURE;
