@@ -165,3 +165,44 @@ TEST_CASE("Orderbook::remove() deletes the entire remaining order by reference",
     CHECK(book.find(999900).empty());
     CHECK_NOTHROW(book.remove(100));
 }
+
+TEST_CASE("Orderbook::replace() transfers the order to a new reference", "[Orderbook]")
+{
+    Orderbook book{};
+    book.add({ 101, 100, 999900, Side::BID });
+
+    SECTION("The replacement has the new price and quantity")
+    {
+        book.replace(101, 102, 40, 1000000);
+
+        const auto replacement{ book.best(Side::BID) };
+        REQUIRE(replacement.has_value());
+        CHECK(replacement->first == 1000000);
+        CHECK(replacement->second == 40);
+        CHECK(book.find(999900).empty());
+
+        book.execute(101, 10);
+        book.execute(102, 10);
+
+        const auto bid{ book.best(Side::BID) };
+        REQUIRE(bid.has_value());
+        CHECK(bid->first == 1000000);
+        CHECK(bid->second == 30);
+    }
+
+    SECTION("A duplicate replacement reference leaves both orders in the book")
+    {
+        book.add({ 102, 25, 1000100, Side::ASK });
+
+        REQUIRE_THROWS_AS(book.replace(101, 102, 40, 1000000), std::runtime_error);
+
+        const auto bid{ book.best(Side::BID) };
+        const auto ask{ book.best(Side::ASK) };
+        REQUIRE(bid.has_value());
+        REQUIRE(ask.has_value());
+        CHECK(bid->first == 999900);
+        CHECK(bid->second == 100);
+        CHECK(ask->first == 1000100);
+        CHECK(ask->second == 25);
+    }
+}

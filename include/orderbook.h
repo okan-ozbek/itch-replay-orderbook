@@ -49,16 +49,33 @@ class Orderbook
 public:
     void add(const Order& order)
     {
+        const auto add_at_level = [&](auto& levels) {
+            const auto [level, created_level]{ levels.try_emplace(order.price) };
+            auto& orders{ level->second };
+            const auto previous_size{ orders.size() };
+
+            try {
+                orders.push_back(order);
+                m_table.insert_or_assign(order.id, order);
+            } catch (...) {
+                if (orders.size() > previous_size) {
+                    orders.pop_back();
+                }
+                if (created_level) {
+                    levels.erase(level);
+                }
+                throw;
+            }
+        };
+
         switch (order.side) {
         case Side::BID:
-            m_bids[order.price].push_back(order);
+            add_at_level(m_bids);
             break;
         case Side::ASK:
-            m_asks[order.price].push_back(order);
+            add_at_level(m_asks);
             break;
         }
-
-        m_table[order.id] = order;
     }
 
     void execute(const OrderReference id, const Quantity quantity)
@@ -74,6 +91,33 @@ public:
     void remove(const OrderReference id)
     {
         reduce_quantity(id, std::nullopt);
+    }
+
+    void replace(
+        const OrderReference old_id,
+        const OrderReference new_id,
+        const Quantity quantity,
+        const Price price
+    )
+    {
+        const auto old_order{ m_table.find(old_id) };
+        if (old_order == m_table.end()) {
+            return;
+        }
+
+        if (m_table.contains(new_id)) {
+            throw std::runtime_error{ "Replacement order reference already exists" };
+        }
+
+        const auto side{ old_order->second.side };
+        add({ new_id, quantity, price, side });
+
+        try {
+            remove(old_id);
+        } catch (...) {
+            remove(new_id);
+            throw;
+        }
     }
 
     std::optional<std::pair<Quantity, Price>> best(const Side side)
