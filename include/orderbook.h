@@ -6,7 +6,6 @@
 #define ITCH_REPLAY_ORDERBOOK_ORDERBOOK_H
 
 #include <map>
-#include <numeric>
 #include <unordered_map>
 #include <vector>
 
@@ -66,66 +65,89 @@ public:
         if (const auto it{ m_table.find(id) }; it != m_table.end()) {
             auto& order{ it->second };
 
+            if (order.side == Side::BID) {
+                auto& orders{ m_bids[order.price] };
+
+                const auto& current{
+                    std::find_if(
+                        orders.begin(),
+                        orders.end(),
+                        [&](const auto& o) { return o.id == id; }
+                    )
+                };
+
+                current->fill(quantity);
+
+                if (order.is_filled()) {
+                    orders.erase(current);
+                }
+
+                if (orders.empty()) {
+                    m_bids.erase(order.price);
+                }
+            }
+
+            if (order.side == Side::ASK) {
+                auto& orders{ m_asks[order.price] };
+
+                const auto& current{
+                    std::find_if(
+                        orders.begin(),
+                        orders.end(),
+                        [&](const auto& o) { return o.id == id; }
+                    )
+                };
+
+                current->fill(quantity);
+
+                if (order.is_filled()) {
+                    orders.erase(current);
+                }
+
+                if (orders.empty()) {
+                    m_asks.erase(order.price);
+                }
+            }
+
             order.fill(quantity);
 
-            if (order.is_filled()) {
-                if (order.side == Side::BID) {
-                    auto& orders{ m_bids[order.price] };
-
-                    std::erase_if(
-                        orders,
-                        [&](const auto& o) { return o.id == id; }
-                    );
-
-                    if (orders.empty()) {
-                        m_bids.erase(order.price);
-                    }
-                }
-
-                if (order.side == Side::ASK) {
-                    auto& orders{ m_asks[order.price] };
-
-                    std::erase_if(
-                        orders,
-                        [&](const auto& o) { return o.id == id; }
-                    );
-
-                    if (orders.empty()) {
-                        m_asks.erase(order.price);
-                    }
-                }
-
-                m_table.erase(it);
-            }
+            m_table.erase(it);
         }
     }
 
-    std::pair<Quantity, Price> best(const Side side)
+    std::optional<std::pair<Quantity, Price>> best(const Side side)
     {
-        auto tally{
+        auto total{
             [&](const auto& orders) {
-                auto total{ 0uz };
+                auto count{ 0uz };
                 for (const auto& order : orders) {
-                    total += order.quantity;
+                    count += order.quantity;
                 }
 
-                return total;
+                return count;
             }
         };
+
+        if (
+            (side == Side::BID && m_bids.empty()) ||
+            (side == Side::ASK && m_asks.empty())
+        ) {
+            return std::nullopt;
+        }
 
         if (side == Side::BID) {
             const auto& [price, orders]{ *m_bids.begin() };
 
-            return { price, tally(orders) };
+            return std::make_pair(price, total(orders));
         }
 
         if (side == Side::ASK) {
             const auto& [price, orders]{ *m_asks.begin() };
 
-            return { price, tally(orders) };
+            return std::make_pair(price, total(orders));
         }
 
-        return { 0, 0 };
+        return std::nullopt;
     }
 
     Orders find(const Price price)
