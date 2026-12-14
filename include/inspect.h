@@ -4,7 +4,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <istream>
 #include <limits>
 
 #include "binary_reader.h"
@@ -14,7 +13,7 @@ using MessageCounts = std::array<std::size_t, std::numeric_limits<std::uint8_t>:
 namespace itch::detail {
 
 template <typename Input>
-inline MessageCounts count_messages(Input& input)
+MessageCounts count_messages(Input& input)
 {
     MessageCounts counts{};
     for_each_frame(input, [&](const ByteBuffer payload) {

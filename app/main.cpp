@@ -15,7 +15,6 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -43,37 +42,83 @@ struct ReplayOptions
 std::ifstream open_input(const char* path)
 {
     std::ifstream input{ path, std::ios::binary };
+
     if (!input) {
         throw std::runtime_error{ std::format("Could not open '{}'", path) };
     }
+
     return input;
 }
 
 ItchTimestamp parse_checkpoint_time(const std::string_view time)
 {
-    const auto invalid_time = [&] {
-        return std::runtime_error{ std::format("Invalid checkpoint time '{}'. Use HH:MM or HH:MM:SS", time) };
-    };
     const bool with_seconds{ time.size() == 8 };
+
     if ((!with_seconds && time.size() != 5) || time[2] != ':' || (with_seconds && time[5] != ':')) {
-        throw invalid_time();
+        throw std::runtime_error{ std::format("Invalid checkpoint time '{}'. Use HH:MM or HH:MM:SS", time) };
     }
 
     const auto read_component = [&](const std::size_t offset, const unsigned int limit) {
         const auto first{ time.data() + offset };
         const auto last{ first + 2 };
         unsigned int value{};
-        const auto [end, error]{ std::from_chars(first, last, value) };
-        if (error != std::errc{} || end != last || value >= limit) {
-            throw invalid_time();
+
+        if (const auto [end, error]{ std::from_chars(first, last, value) }; error != std::errc{} || end != last || value >= limit) {
+            throw std::runtime_error{ std::format("Invalid checkpoint time '{}'. Use HH:MM or HH:MM:SS", time) };
         }
+
         return value;
     };
 
     const std::chrono::hours hours{ read_component(0, 24) };
     const std::chrono::minutes minutes{ read_component(3, 60) };
-    const std::chrono::seconds seconds{ with_seconds ? read_component(6, 60) : 0U };
+    const std::chrono::seconds seconds{
+        with_seconds
+            ? read_component(6, 60)
+            : 0U
+    };
+
     return hours + minutes + seconds;
+}
+
+itch::FrameReader parse_frame_reader(const std::string_view reader)
+{
+    if (reader == "block") {
+        return itch::FrameReader::BLOCK;
+    }
+
+    if (reader == "per-frame") {
+        return itch::FrameReader::PER_FRAME;
+    }
+
+    if (reader == "read-ahead") {
+        return itch::FrameReader::READ_AHEAD;
+    }
+
+    throw std::runtime_error{ std::format("Unknown reader '{}'. Use block, per-frame, or read-ahead", reader) };
+}
+
+BookImplementation parse_book_implementation(const std::string_view book)
+{
+    if (book == "map") {
+        return BookImplementation::MAP;
+    }
+
+    if (book == "sorted-vector") {
+        return BookImplementation::SORTED_VECTOR;
+    }
+
+    if (book == "price-ladder") {
+        return BookImplementation::PRICE_LADDER;
+    }
+
+    if (book == "indexed-ladder") {
+        return BookImplementation::INDEXED_LADDER;
+    }
+
+    throw std::runtime_error{
+        std::format("Unknown book '{}'. Use map, sorted-vector, price-ladder, or indexed-ladder", book)
+    };
 }
 
 ReplayOptions parse_replay_options(const int argc, char* argv[], const int first_option, const bool symbol_replay)
@@ -88,19 +133,8 @@ ReplayOptions parse_replay_options(const int argc, char* argv[], const int first
                 throw std::runtime_error{ "--reader requires block, per-frame, or read-ahead" };
             }
 
-            const std::string_view reader{ argv[index + 1] };
-            if (reader == "block") {
-                options.reader = itch::FrameReader::BLOCK;
-            }
-            else if (reader == "per-frame") {
-                options.reader = itch::FrameReader::PER_FRAME;
-            }
-            else if (reader == "read-ahead") {
-                options.reader = itch::FrameReader::READ_AHEAD;
-            }
-            else {
-                throw std::runtime_error{ std::format("Unknown reader '{}'. Use block, per-frame, or read-ahead", reader) };
-            }
+            options.reader = parse_frame_reader(argv[index + 1]);
+
             continue;
         }
 
@@ -112,90 +146,78 @@ ReplayOptions parse_replay_options(const int argc, char* argv[], const int first
             if (index + 1 == argc) {
                 throw std::runtime_error{ "--at requires a time in HH:MM or HH:MM:SS format" };
             }
+
             options.checkpoint_times.push_back(parse_checkpoint_time(argv[index + 1]));
+
             continue;
         }
 
         if (option != "--book") {
             throw std::runtime_error{ std::format("Unknown replay option '{}'", option) };
         }
+
         if (index + 1 == argc) {
             throw std::runtime_error{ "--book requires map, sorted-vector, price-ladder, or indexed-ladder" };
         }
 
-        const std::string_view book{ argv[index + 1] };
-        if (book == "map") {
-            options.book = BookImplementation::MAP;
-        }
-        else if (book == "sorted-vector") {
-            options.book = BookImplementation::SORTED_VECTOR;
-        }
-        else if (book == "price-ladder") {
-            options.book = BookImplementation::PRICE_LADDER;
-        }
-        else if (book == "indexed-ladder") {
-            options.book = BookImplementation::INDEXED_LADDER;
-        }
-        else {
-            throw std::runtime_error{
-                std::format("Unknown book '{}'. Use map, sorted-vector, price-ladder, or indexed-ladder", book)
-            };
-        }
+        options.book = parse_book_implementation(argv[index + 1]);
     }
 
     return options;
 }
 
-void print_quote(const std::string_view label, const BestQuote& quote, const bool decimal_prices)
+void print_quote(const std::string_view label, const BestQuote& quote, const bool decimal_prices = false)
 {
-    if (quote) {
-        const auto [price, quantity]{ *quote };
-        constexpr Price price_scale{ 10000 };
-        const auto price_text{ decimal_prices
-            ? std::format("${}.{:04}", price / price_scale, price % price_scale)
-            : std::to_string(price) };
-
-        std::cout << std::format("{}: {} {} at {}\n", label, quantity, quantity == 1 ? "share" : "shares", price_text);
-    } else {
+    if (!quote) {
         std::cout << std::format("{}: empty\n", label);
+
+        return;
     }
+
+    const auto [price, quantity]{ *quote };
+    constexpr Price price_scale{ 10000 };
+    const auto price_text{ decimal_prices
+        ? std::format("${}.{:04}", price / price_scale, price % price_scale)
+        : std::to_string(price) };
+
+    std::cout << std::format("{}: {} {} at {}\n", label, quantity, quantity == 1 ? "share" : "shares", price_text);
 }
 
 template <typename Book>
-void print_quotes(const Book& book, const bool decimal_prices = false)
+void print_quotes(const Book& book)
 {
-    print_quote("BID", book.best(Side::BID), decimal_prices);
-    print_quote("ASK", book.best(Side::ASK), decimal_prices);
+    print_quote("BID", book.best(Side::BID));
+    print_quote("ASK", book.best(Side::ASK));
 }
 
 void print_checkpoint(const BookCheckpoint& checkpoint)
 {
     const std::chrono::hh_mm_ss time{ std::chrono::floor<std::chrono::seconds>(checkpoint.time) };
+
     std::cout << std::format(
         "Checkpoint {:02}:{:02}:{:02} ET\n", time.hours().count(), time.minutes().count(), time.seconds().count()
     );
+
     print_quote("BID", checkpoint.bid, true);
     print_quote("ASK", checkpoint.ask, true);
 }
 
 template <typename Book>
-void print_symbol_replay(
-    std::istream& input,
-    const std::string_view symbol,
-    std::vector<ItchTimestamp> checkpoint_times,
-    const itch::FrameReader reader
-)
+void print_symbol_replay(std::istream& input, const std::string_view symbol, std::vector<ItchTimestamp> checkpoint_times, const itch::FrameReader reader)
 {
     const auto [book, checkpoints]{ replay_symbol<Book>(input, symbol, std::move(checkpoint_times), reader) };
+
     std::cout << std::format("Symbol: {}\n", symbol);
 
     for (const auto& checkpoint : checkpoints) {
         print_checkpoint(checkpoint);
     }
+
     if (!checkpoints.empty()) {
         std::cout << "Final quote\n";
     }
-    print_quotes(book, !checkpoints.empty());
+
+    print_quotes(book);
 }
 
 void print_message_counts(const MessageCounts& counts)
@@ -203,15 +225,15 @@ void print_message_counts(const MessageCounts& counts)
     const auto total{ std::accumulate(counts.begin(), counts.end(), std::size_t{}) };
     std::cout << std::format("Messages: {}\n", total);
 
-    constexpr std::size_t first_visible_ascii{ 0x21 };
-    constexpr std::size_t last_visible_ascii{ 0x7E };
     for (std::size_t type{}; type < counts.size(); ++type) {
+        constexpr std::size_t last_visible_ascii{ 0x7E };
         const auto count{ counts[type] };
+
         if (count == 0) {
             continue;
         }
 
-        if (type >= first_visible_ascii && type <= last_visible_ascii) {
+        if (constexpr std::size_t first_visible_ascii{ 0x21 }; type >= first_visible_ascii && type <= last_visible_ascii) {
             std::cout << std::format("{}: {}\n", static_cast<char>(type), count);
         } else {
             std::cout << std::format("0x{:02X}: {}\n", type, count);
@@ -221,57 +243,92 @@ void print_message_counts(const MessageCounts& counts)
 
 } // namespace
 
+bool is_valid_argc(const int argc, const bool inspect_mode)
+{
+    if (inspect_mode) {
+        return argc >= 3 && (argc - 3) % 2 == 0;
+    }
+
+    return argc >= 2 && (argc - 2) % 2 == 0;
+}
+
+bool is_inspect_mode(const int argc, char* argv[])
+{
+    return
+        argc > 1 &&
+        std::string_view{ argv[1] } == "--inspect";
+}
+
+bool is_replay_symbol(const int argc, char* argv[])
+{
+    return
+        !is_inspect_mode(argc, argv) &&
+        argc > 2 &&
+        !std::string_view{ argv[2] }.starts_with("--");
+}
+
 int main(const int argc, char* argv[])
 {
-    const bool inspect_mode{ argc > 1 && std::string_view{ argv[1] } == "--inspect" };
-    const bool symbol_replay{ !inspect_mode && argc > 2 && !std::string_view{ argv[2] }.starts_with("--") };
+    if (!is_valid_argc(argc, is_inspect_mode(argc, argv))) {
+        std::cerr << std::format(
+        "{}\n{}\n{}\n",
+            "Usage: itch_replay <itch-file> [symbol [--book map|sorted-vector|price-ladder|indexed-ladder]",
+            "[--at HH:MM[:SS]]...] [--reader block|per-frame|read-ahead]",
+            "itch_replay --inspect <itch-file> [--reader block|per-frame"
+        );
 
-    if (argc < (inspect_mode ? 3 : 2)) {
-        std::cerr << "Usage: itch_replay <itch-file> [symbol [--book map|sorted-vector|price-ladder|indexed-ladder]"
-                     " [--at HH:MM[:SS]]...] [--reader block|per-frame|read-ahead]\n"
-                     "       itch_replay --inspect <itch-file> [--reader block|per-frame|read-ahead]\n";
         return EXIT_FAILURE;
     }
 
     try {
-        const int first_option{ inspect_mode || symbol_replay ? 3 : 2 };
-        auto [book, reader, checkpoint_times]{ parse_replay_options(argc, argv, first_option, symbol_replay) };
-        const auto* path{ inspect_mode ? argv[2] : argv[1] };
+        const int first_option{ is_inspect_mode(argc, argv) || is_replay_symbol(argc, argv) ? 3 : 2 };
+        auto [book, reader, checkpoint_times]{ parse_replay_options(argc, argv, first_option, is_replay_symbol(argc, argv)) };
+        const auto* path{ is_inspect_mode(argc, argv) ? argv[2] : argv[1] };
+
         if (reader == itch::FrameReader::READ_AHEAD && !std::filesystem::is_regular_file(path)) {
             throw std::runtime_error{ "The read-ahead reader requires a regular file" };
         }
+
         auto input{ open_input(path) };
 
-        if (inspect_mode) {
+        if (is_inspect_mode(argc, argv)) {
             print_message_counts(inspect(input, reader));
+
+            return EXIT_SUCCESS;
         }
-        else if (symbol_replay) {
+
+        if (is_replay_symbol(argc, argv)) {
             const std::string_view symbol{ argv[2] };
 
-            if (book == BookImplementation::SORTED_VECTOR) {
+            switch (book) {
+            case BookImplementation::SORTED_VECTOR:
                 print_symbol_replay<SortedVectorOrderbook>(input, symbol, std::move(checkpoint_times), reader);
-            }
-            else if (book == BookImplementation::PRICE_LADDER) {
+                break;
+            case BookImplementation::PRICE_LADDER:
                 print_symbol_replay<PriceLadderOrderbook>(input, symbol, std::move(checkpoint_times), reader);
-            }
-            else if (book == BookImplementation::INDEXED_LADDER) {
+                break;
+            case BookImplementation::INDEXED_LADDER:
                 print_symbol_replay<IndexedLadderOrderbook>(input, symbol, std::move(checkpoint_times), reader);
-            }
-            else {
+                break;
+            default:
                 print_symbol_replay<Orderbook>(input, symbol, std::move(checkpoint_times), reader);
+                break;
             }
+
+            return EXIT_SUCCESS;
         }
-        else {
-            Orderbook single_book{};
-            replay(input, single_book, reader);
-            print_quotes(single_book);
-        }
+
+
+        Orderbook single_book{};
+
+        replay(input, single_book, reader);
+        print_quotes(single_book);
+
+        return EXIT_SUCCESS;
     }
     catch (const std::exception& error) {
-        std::cerr << std::format("{} failed: {}\n", inspect_mode ? "Inspection" : "Replay", error.what());
+        std::cerr << std::format("{} failed: {}\n", is_inspect_mode(argc, argv) ? "Inspection" : "Replay", error.what());
 
         return EXIT_FAILURE;
     }
-
-    return EXIT_SUCCESS;
 }

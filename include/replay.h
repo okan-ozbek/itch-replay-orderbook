@@ -172,6 +172,7 @@ inline void replay(const ByteBuffer bytes, Orderbook& book)
 inline void replay(std::istream& input, Orderbook& book, const itch::FrameReader reader = itch::FrameReader::PER_FRAME)
 {
     const itch::detail::StreamFrameInput frames{ input, reader };
+
     itch::detail::replay_frames(frames, [&](const ByteBuffer payload) {
         itch::detail::apply_order_message(payload, book);
     });
