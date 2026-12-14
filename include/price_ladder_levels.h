@@ -35,12 +35,12 @@ class PriceLadderLevels
     static constexpr std::size_t word_count{ (slot_count + bits_per_word - 1) / bits_per_word };
 
 public:
-    using ValueType = typename Fallback::value_type;
+    using ValueType = Fallback::value_type;
 
     struct Iterator
     {
         ValueType* level{};
-        typename Fallback::iterator fallback{};
+        Fallback::iterator fallback{};
 
         ValueType* operator->() const
         {
@@ -77,6 +77,7 @@ public:
         }
 
         const auto [level, created]{ m_fallback.try_emplace(price) };
+
         return { { &*level, level }, created };
     }
 
@@ -87,6 +88,7 @@ public:
         }
 
         const auto level{ m_fallback.find(price) };
+
         return level != m_fallback.end() ? Iterator{ &*level, level } : end();
     }
 
@@ -103,6 +105,7 @@ public:
         }
 
         const auto slot{ static_cast<std::size_t>(level.level - m_levels.data()) };
+
         level->second = Orders{};
         m_occupancy[slot / bits_per_word] &= ~mask_for(slot);
         --m_occupied_count;
@@ -117,6 +120,7 @@ public:
         }
 
         const auto* fallback{ side == Side::BID ? &*m_fallback.rbegin() : &*m_fallback.begin() };
+
         if (ladder && (side == Side::BID ? ladder->first > fallback->first : ladder->first < fallback->first)) {
             return ladder;
         }
@@ -125,6 +129,11 @@ public:
     }
 
 private:
+    std::vector<ValueType, Allocator<ValueType>> m_levels;
+    std::array<Word, word_count> m_occupancy{};
+    std::size_t m_occupied_count{};
+    Fallback m_fallback;
+
     static std::optional<std::size_t> slot_for(const Price price)
     {
         if (price < ladder_min_price || price > ladder_max_price) {
@@ -132,6 +141,7 @@ private:
         }
 
         const auto offset{ price - ladder_min_price };
+
         if (offset % ladder_tick_size != 0) {
             return std::nullopt;
         }
@@ -144,11 +154,13 @@ private:
         return Word{ 1 } << (slot % bits_per_word);
     }
 
+    [[nodiscard]]
     bool occupied(const std::size_t slot) const
     {
         return (m_occupancy[slot / bits_per_word] & mask_for(slot)) != 0;
     }
 
+    [[nodiscard]]
     const ValueType* best_ladder_level(const Side side) const
     {
         if (m_occupied_count == 0) {
@@ -169,11 +181,6 @@ private:
         const auto bit{ static_cast<std::size_t>(std::countr_zero(*word)) };
         return &m_levels[index * bits_per_word + bit];
     }
-
-    std::vector<ValueType, Allocator<ValueType>> m_levels;
-    std::array<Word, word_count> m_occupancy{};
-    std::size_t m_occupied_count{};
-    Fallback m_fallback;
 };
 
 } // namespace itch::detail

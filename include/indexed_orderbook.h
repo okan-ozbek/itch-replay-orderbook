@@ -1,7 +1,6 @@
 #ifndef ITCH_REPLAY_ORDERBOOK_INDEXED_ORDERBOOK_H
 #define ITCH_REPLAY_ORDERBOOK_INDEXED_ORDERBOOK_H
 
-#include <cstdint>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -26,7 +25,7 @@ class IndexedLadderBook
 
     struct RestingOrder
     {
-        Order order;
+        Order order{};
         OrderSlot previous{ no_order_slot };
         OrderSlot next{ no_order_slot };
     };
@@ -62,6 +61,7 @@ public:
     )
     {
         const auto position{ m_index.find(old_reference) };
+
         if (position.slot == no_order_slot) {
             return;
         }
@@ -78,10 +78,10 @@ public:
         }
     }
 
-    [[nodiscard]] BestQuote best(const Side side) const
+    [[nodiscard]]
+    BestQuote best(const Side side) const
     {
-        const auto* levels{ levels_for(side) };
-        if (levels) {
+        if (const auto* levels{ levels_for(side) }) {
             if (const auto* level{ levels->best_level(side) }) {
                 return std::pair{ level->first, static_cast<Quantity>(level->second.quantity) };
             }
@@ -90,11 +90,13 @@ public:
         return std::nullopt;
     }
 
-    [[nodiscard]] BookOrders<Allocator> find(const Price price)
+    [[nodiscard]]
+    BookOrders<Allocator> find(const Price price)
     {
         if (const auto bid{ m_bids.find(price) }; bid != m_bids.end()) {
             return orders_at(bid->second);
         }
+
         if (const auto ask{ m_asks.find(price) }; ask != m_asks.end()) {
             return orders_at(ask->second);
         }
@@ -103,12 +105,20 @@ public:
     }
 
 private:
-    [[nodiscard]] Levels* levels_for(const Side side) noexcept
+    Levels m_bids;
+    Levels m_asks;
+    FlatOrderIndex<Allocator> m_index;
+    std::vector<RestingOrder, Allocator<RestingOrder>> m_orders;
+    OrderSlot m_free{ no_order_slot };
+
+    [[nodiscard]]
+    Levels* levels_for(const Side side) noexcept
     {
         return const_cast<Levels*>(std::as_const(*this).levels_for(side));
     }
 
-    [[nodiscard]] const Levels* levels_for(const Side side) const noexcept
+    [[nodiscard]]
+    const Levels* levels_for(const Side side) const noexcept
     {
         switch (side) {
         case Side::BID:
@@ -123,11 +133,13 @@ private:
     void insert_order(const Order& order, const char* duplicate_error)
     {
         auto* levels{ levels_for(order.side) };
+
         if (!levels) {
             return;
         }
 
         const auto position{ m_index.prepare_insert(order.id) };
+
         if (position.slot != no_order_slot) {
             throw std::runtime_error{ duplicate_error };
         }
@@ -156,12 +168,15 @@ private:
         m_index.insert(position.bucket, order.id, slot);
     }
 
-    [[nodiscard]] OrderSlot claim_slot(const Order& order)
+    [[nodiscard]]
+    OrderSlot claim_slot(const Order& order)
     {
         if (m_free != no_order_slot) {
             const auto slot{ m_free };
+
             m_free = m_orders[slot].next;
             m_orders[slot] = { order };
+
             return slot;
         }
 
@@ -170,7 +185,9 @@ private:
         }
 
         const auto slot{ static_cast<OrderSlot>(m_orders.size()) };
+
         m_orders.push_back({ order });
+
         return slot;
     }
 
@@ -183,6 +200,7 @@ private:
     void reduce(const OrderReference reference, const std::optional<Quantity> requested)
     {
         const auto position{ m_index.find(reference) };
+
         if (position.slot == no_order_slot) {
             return;
         }
@@ -191,16 +209,19 @@ private:
         auto& order{ resting.order };
         auto& levels{ *levels_for(order.side) };
         const auto level{ levels.find(order.price) };
+
         if (level == levels.end()) {
             throw std::logic_error{ "Indexed order has no price level" };
         }
 
         const auto quantity{ requested.value_or(order.quantity) };
+
         order.fill(quantity);
         level->second.quantity -= quantity;
 
         if (order.is_filled()) {
             unlink(level->second, resting);
+
             if (level->second.first == no_order_slot) {
                 levels.erase(level);
             }
@@ -227,7 +248,8 @@ private:
         }
     }
 
-    [[nodiscard]] BookOrders<Allocator> orders_at(const Level& level) const
+    [[nodiscard]]
+    BookOrders<Allocator> orders_at(const Level& level) const
     {
         BookOrders<Allocator> orders;
 
@@ -237,12 +259,6 @@ private:
 
         return orders;
     }
-
-    Levels m_bids;
-    Levels m_asks;
-    FlatOrderIndex<Allocator> m_index;
-    std::vector<RestingOrder, Allocator<RestingOrder>> m_orders;
-    OrderSlot m_free{ no_order_slot };
 };
 
 } // namespace itch::detail

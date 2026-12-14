@@ -118,6 +118,7 @@ public:
         }
     }
 
+    [[nodiscard]]
     BestQuote best(const Side side) const
     {
         if (side == Side::BID) {
@@ -131,6 +132,7 @@ public:
         return std::nullopt;
     }
 
+    [[nodiscard]]
     BookOrders<Allocator> find(const Price price)
     {
         if (const auto bid{ m_bids.find(price) }; bid != m_bids.end()) {
@@ -152,6 +154,10 @@ private:
         std::equal_to<OrderReference>,
         Allocator<std::pair<const OrderReference, Order>>
     >;
+
+    PriceLevels m_bids{};
+    PriceLevels m_asks{};
+    OrderIndex m_table{};
 
     PriceLevels* levels_for(const Side side)
     {
@@ -246,10 +252,6 @@ private:
             m_table.erase(indexed_order);
         }
     }
-
-    PriceLevels m_bids{};
-    PriceLevels m_asks{};
-    OrderIndex m_table{};
 };
 
 template <template <typename> typename Allocator>

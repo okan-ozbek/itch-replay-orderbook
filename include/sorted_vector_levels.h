@@ -15,7 +15,7 @@ class SortedVectorLevels
 {
 public:
     using ValueType = std::pair<Price, Orders>;
-    using Iterator = typename std::vector<ValueType, Allocator<ValueType>>::iterator;
+    using Iterator = std::vector<ValueType, Allocator<ValueType>>::iterator;
 
     std::pair<Iterator, bool> try_emplace(const Price price)
     {
