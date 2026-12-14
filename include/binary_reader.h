@@ -337,24 +337,24 @@ void for_each_read_ahead_frame(std::istream& input, Visitor visit, const std::si
     std::size_t carry{};
 
     while (true) {
-        auto& block{ blocks.next() };
+        auto&[bytes, read, error]{ blocks.next() };
 
-        if (block.error) {
-            std::rethrow_exception(block.error);
+        if (error) {
+            std::rethrow_exception(error);
         }
 
         const auto offset{ frame_block_carry - carry };
 
-        std::memcpy(block.bytes.data() + offset, remainder.data(), carry);
+        std::memcpy(bytes.data() + offset, remainder.data(), carry);
 
-        const auto bytes{ ByteBuffer{ block.bytes }.subspan(offset, carry + block.read.size) };
-        const auto remaining{ visit_complete_frames(bytes, visit) };
+        const auto byte_span{ ByteBuffer{ bytes }.subspan(offset, carry + read.size) };
+        const auto remaining{ visit_complete_frames(byte_span, visit) };
 
         if (!remaining) {
             return;
         }
 
-        if (!block.read.full) {
+        if (!read.full) {
             validate_frame_tail(*remaining);
             return;
         }
