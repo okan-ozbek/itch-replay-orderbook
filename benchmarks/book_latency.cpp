@@ -63,8 +63,10 @@ Timestamp read_timestamp()
 {
     std::atomic_signal_fence(std::memory_order_seq_cst);
     const auto elapsed{ WallClock::now().time_since_epoch() };
+
     std::atomic_signal_fence(std::memory_order_seq_cst);
     const auto ticks{ std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count() };
+
     return { static_cast<std::uint64_t>(ticks), 0 };
 }
 
@@ -98,6 +100,7 @@ void print_percentiles(
         // Nearest rank, with the observed minimum at p0 and maximum at p100.
         const auto rank{ (permille * samples.size() + 999) / 1000 };
         const auto ticks{ samples[std::max(rank, std::size_t{ 1 }) - 1] };
+
         std::cout << std::format("{},{:.1f},{:.2f},{}\n", name, permille / 10.0, ticks * tick_ns, samples.size());
     }
 }
@@ -111,6 +114,7 @@ void write_latency_results(
 {
     std::ranges::sort(samples);
     print_percentiles(name, samples, tick_ns);
+
     if (!counts.is_open()) {
         return;
     }
@@ -126,10 +130,13 @@ std::vector<std::size_t> sample_positions(const std::size_t event_count)
 {
     std::minstd_rand random{ 42 };
     std::vector<std::size_t> positions;
+
     for (std::size_t base{ 0 }; base < event_count; base += sample_stride) {
         const auto width{ std::min(sample_stride, event_count - base) };
+
         positions.push_back(base + random() % width);
     }
+
     return positions;
 }
 
@@ -144,17 +151,21 @@ void measure_book(
 {
     {
         Book book;
+
         for (const auto& event : events) {
             itch::apply_order_event(event, book);
         }
+
         benchmark::DoNotOptimize(book);
     }
 
     std::vector<std::uint64_t> samples;
     samples.reserve(positions.size() * passes);
+
     for (std::size_t pass{ 0 }; pass < passes; ++pass) {
         Book book;
         std::size_t cursor{ 0 };
+
         for (const auto position : positions) {
             while (cursor < position) {
                 itch::apply_order_event(events[cursor++], book);
@@ -162,7 +173,9 @@ void measure_book(
 
             const auto& event{ events[cursor++] };
             const auto start{ read_timestamp() };
+
             itch::apply_order_event(event, book);
+
             const auto finish{ read_timestamp() };
             record_sample(samples, start, finish);
         }
@@ -170,6 +183,7 @@ void measure_book(
         while (cursor < events.size()) {
             itch::apply_order_event(events[cursor++], book);
         }
+
         benchmark::DoNotOptimize(book);
     }
 
@@ -182,21 +196,25 @@ int main(int argc, char* argv[])
 {
     if (argc != 3 && (argc != 5 || std::string_view{ argv[3] } != "--counts")) {
         std::cerr << "Usage: itch_replay_latency <itch-file> <symbol> [--counts <csv-file>]\n";
+
         return EXIT_FAILURE;
     }
 
     try {
         std::ifstream input{ argv[1], std::ios::binary };
+
         if (!input) {
             throw std::runtime_error{ std::format("Could not open '{}'", argv[1]) };
         }
 
         const auto events{ load_symbol_order_events(input, argv[2]) };
+
         if (events.empty()) {
             throw std::runtime_error{ std::format("Symbol '{}' has no displayed order events", argv[2]) };
         }
 
         std::ofstream counts;
+
         if (argc == 5) {
             counts.exceptions(std::ios::failbit | std::ios::badbit);
             counts.open(argv[4]);
@@ -206,10 +224,13 @@ int main(int argc, char* argv[])
         const auto positions{ sample_positions(events.size()) };
         const auto tick_ns{ nanoseconds_per_tick() };
         std::vector<std::uint64_t> timer_samples;
+
         timer_samples.reserve(100'000);
+
         for (std::size_t sample{ 0 }; sample < 100'000; ++sample) {
             const auto start{ read_timestamp() };
             const auto finish{ read_timestamp() };
+
             record_sample(timer_samples, start, finish);
         }
 
@@ -226,6 +247,7 @@ int main(int argc, char* argv[])
     }
     catch (const std::exception& error) {
         std::cerr << std::format("Latency run failed: {}\n", error.what());
+
         return EXIT_FAILURE;
     }
 

@@ -41,14 +41,17 @@ struct CountingAllocator
     [[nodiscard]] T* allocate(const std::size_t count)
     {
         auto* allocation{ std::allocator<T>{}.allocate(count) };
+
         book_memory.live_bytes += count * sizeof(T);
         book_memory.peak_bytes = std::max(book_memory.peak_bytes, book_memory.live_bytes);
+
         return allocation;
     }
 
     void deallocate(T* allocation, const std::size_t count) noexcept
     {
         book_memory.live_bytes -= count * sizeof(T);
+
         std::allocator<T>{}.deallocate(allocation, count);
     }
 
@@ -67,6 +70,7 @@ void print_usage(std::ostream& output)
 void print_help()
 {
     print_usage(std::cout);
+
     benchmark::PrintDefaultHelp();
 }
 
@@ -138,6 +142,7 @@ int main(int argc, char* argv[])
         std::string_view{ argv[2] }.starts_with("--")
     ) {
         print_usage(std::cerr);
+
         return EXIT_FAILURE;
     }
 
