@@ -1,19 +1,24 @@
 #ifndef ITCH_REPLAY_ORDERBOOK_INDEXED_ORDERBOOK_H
 #define ITCH_REPLAY_ORDERBOOK_INDEXED_ORDERBOOK_H
 
+#include <concepts>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
+#include "dense_order_index.h"
 #include "flat_order_index.h"
 #include "orderbook.h"
 #include "price_ladder_levels.h"
 
 namespace itch::detail {
 
-template <template <typename> typename Allocator = std::allocator>
+template <
+    template <typename> typename Allocator = std::allocator,
+    typename Index = FlatOrderIndex<Allocator>
+>
 class IndexedLadderBook
 {
     struct Level
@@ -23,16 +28,58 @@ class IndexedLadderBook
         OrderSlot last{ no_order_slot };
     };
 
+    using Levels = PriceLadderLevels<Level, Allocator>;
+
+    struct BookLevels
+    {
+        Levels bids;
+        Levels asks;
+    };
+
     struct RestingOrder
     {
-        Order order{};
+        OrderReference id{};
+        Levels::ValueType* price_level{};
+        Quantity quantity{};
+        Side side{};
         OrderSlot previous{ no_order_slot };
         OrderSlot next{ no_order_slot };
     };
 
-    using Levels = PriceLadderLevels<Level, Allocator>;
-
 public:
+    IndexedLadderBook() = default;
+
+    explicit IndexedLadderBook(const std::size_t reference_count)
+        requires std::constructible_from<Index, std::size_t>
+        : m_index{ reference_count }
+    {
+    }
+
+    IndexedLadderBook(const IndexedLadderBook& other)
+        : m_levels{ std::allocate_shared<BookLevels>(Allocator<BookLevels>{}, *other.m_levels) }
+        , m_index{ other.m_index }
+        , m_orders{ other.m_orders }
+        , m_free{ other.m_free }
+    {
+        for (auto& order : m_orders) {
+            if (order.price_level) {
+                order.price_level = levels_for(order.side)->find(order.price_level->first).level;
+            }
+        }
+    }
+
+    IndexedLadderBook(IndexedLadderBook&&) = default;
+    IndexedLadderBook& operator=(IndexedLadderBook&&) = default;
+
+    IndexedLadderBook& operator=(const IndexedLadderBook& other)
+    {
+        if (this != &other) {
+            *this = IndexedLadderBook{ other };
+        }
+
+        return *this;
+    }
+
     void add(const Order& order)
     {
         insert_order(order, "Order reference already exists");
@@ -66,7 +113,7 @@ public:
             return;
         }
 
-        const auto side{ m_orders[position.slot].order.side };
+        const auto side{ m_orders[position.slot].side };
         insert_order({ new_reference, quantity, price, side }, "Replacement order reference already exists");
 
         try {
@@ -93,11 +140,11 @@ public:
     [[nodiscard]]
     BookOrders<Allocator> find(const Price price)
     {
-        if (const auto bid{ m_bids.find(price) }; bid != m_bids.end()) {
+        if (const auto bid{ m_levels->bids.find(price) }; bid != m_levels->bids.end()) {
             return orders_at(bid->second);
         }
 
-        if (const auto ask{ m_asks.find(price) }; ask != m_asks.end()) {
+        if (const auto ask{ m_levels->asks.find(price) }; ask != m_levels->asks.end()) {
             return orders_at(ask->second);
         }
 
@@ -105,9 +152,9 @@ public:
     }
 
 private:
-    Levels m_bids;
-    Levels m_asks;
-    FlatOrderIndex<Allocator> m_index;
+    // Keep the storage at the same address when the book moves.
+    std::shared_ptr<BookLevels> m_levels{ std::allocate_shared<BookLevels>(Allocator<BookLevels>{}) };
+    Index m_index;
     std::vector<RestingOrder, Allocator<RestingOrder>> m_orders;
     OrderSlot m_free{ no_order_slot };
 
@@ -122,9 +169,9 @@ private:
     {
         switch (side) {
         case Side::BID:
-            return &m_bids;
+            return &m_levels->bids;
         case Side::ASK:
-            return &m_asks;
+            return &m_levels->asks;
         }
 
         return nullptr;
@@ -147,7 +194,9 @@ private:
         const auto slot{ claim_slot(order) };
 
         try {
-            auto& level{ levels->try_emplace(order.price).first->second };
+            const auto price_level{ levels->try_emplace(order.price).first.level };
+            auto& level{ price_level->second };
+            m_orders[slot].price_level = price_level;
             m_orders[slot].previous = level.last;
 
             if (level.last == no_order_slot) {
@@ -175,7 +224,7 @@ private:
             const auto slot{ m_free };
 
             m_free = m_orders[slot].next;
-            m_orders[slot] = { order };
+            m_orders[slot] = { order.id, nullptr, order.quantity, order.side };
 
             return slot;
         }
@@ -186,13 +235,14 @@ private:
 
         const auto slot{ static_cast<OrderSlot>(m_orders.size()) };
 
-        m_orders.push_back({ order });
+        m_orders.push_back({ order.id, nullptr, order.quantity, order.side });
 
         return slot;
     }
 
     void release_slot(const OrderSlot slot) noexcept
     {
+        m_orders[slot].price_level = nullptr;
         m_orders[slot].next = m_free;
         m_free = slot;
     }
@@ -206,24 +256,22 @@ private:
         }
 
         auto& resting{ m_orders[position.slot] };
-        auto& order{ resting.order };
-        auto& levels{ *levels_for(order.side) };
-        const auto level{ levels.find(order.price) };
+        auto& level{ resting.price_level->second };
+        const auto quantity{ requested.value_or(resting.quantity) };
 
-        if (level == levels.end()) {
-            throw std::logic_error{ "Indexed order has no price level" };
+        if (quantity > resting.quantity) {
+            throw std::runtime_error{ "Fill quantity exceeds order quantity" };
         }
 
-        const auto quantity{ requested.value_or(order.quantity) };
+        resting.quantity -= quantity;
+        level.quantity -= quantity;
 
-        order.fill(quantity);
-        level->second.quantity -= quantity;
+        if (resting.quantity == 0) {
+            unlink(level, resting);
 
-        if (order.is_filled()) {
-            unlink(level->second, resting);
-
-            if (level->second.first == no_order_slot) {
-                levels.erase(level);
+            if (level.first == no_order_slot) {
+                auto& levels{ *levels_for(resting.side) };
+                levels.erase(levels.find(resting.price_level->first));
             }
 
             m_index.erase(position.bucket);
@@ -254,7 +302,8 @@ private:
         BookOrders<Allocator> orders;
 
         for (auto slot{ level.first }; slot != no_order_slot; slot = m_orders[slot].next) {
-            orders.push_back(m_orders[slot].order);
+            const auto& order{ m_orders[slot] };
+            orders.push_back({ order.id, order.quantity, order.price_level->first, order.side });
         }
 
         return orders;
@@ -264,5 +313,8 @@ private:
 } // namespace itch::detail
 
 using IndexedLadderOrderbook = itch::detail::IndexedLadderBook<>;
+using DenseIndexedLadderOrderbook = itch::detail::IndexedLadderBook<
+    std::allocator, itch::detail::DenseOrderIndex<std::allocator>
+>;
 
 #endif // ITCH_REPLAY_ORDERBOOK_INDEXED_ORDERBOOK_H

@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "binary_reader.h"
+#include "indexed_orderbook.h"
 #include "itch_decoder.h"
 #include "order_event.h"
 #include "orderbook.h"
@@ -160,6 +161,52 @@ void for_each_symbol_order_message(
     }
 }
 
+template <typename Apply, typename Record>
+void for_each_symbol_order_message_with_checkpoints(
+    std::istream& input,
+    const std::string_view symbol,
+    std::vector<ItchTimestamp> checkpoint_times,
+    Apply apply,
+    Record record,
+    const FrameReader reader
+)
+{
+    if (checkpoint_times.empty()) {
+        for_each_symbol_order_message(input, symbol, apply, [](ByteBuffer) {}, reader);
+        return;
+    }
+
+    std::ranges::sort(checkpoint_times);
+    const auto duplicates{ std::ranges::unique(checkpoint_times) };
+    checkpoint_times.erase(duplicates.begin(), duplicates.end());
+
+    auto next_checkpoint{ checkpoint_times.begin() };
+    ItchTimestamp last_timestamp{};
+    const auto observe_timestamp = [&](const ByteBuffer payload) {
+        const auto timestamp{ decode_timestamp(payload) };
+
+        if (timestamp < last_timestamp) {
+            throw std::runtime_error{ "ITCH timestamps must be in order for checkpoint replay" };
+        }
+
+        // Wait for a later timestamp so the snapshot includes every update at the cutoff.
+        while (next_checkpoint != checkpoint_times.end() && *next_checkpoint < timestamp) {
+            record(*next_checkpoint++);
+        }
+        last_timestamp = timestamp;
+    };
+
+    for_each_symbol_order_message(input, symbol, apply, observe_timestamp, reader);
+
+    if (checkpoint_times.back() > last_timestamp) {
+        throw std::runtime_error{ "A checkpoint is later than the final ITCH timestamp" };
+    }
+
+    for (; next_checkpoint != checkpoint_times.end(); ++next_checkpoint) {
+        record(*next_checkpoint);
+    }
+}
+
 } // namespace itch::detail
 
 inline void replay(const ByteBuffer bytes, Orderbook& book)
@@ -213,53 +260,19 @@ BookReplayResult<Book> replay_symbol(
 )
 {
     Book book{};
-    const auto apply_message = [&](const ByteBuffer payload) {
-        itch::detail::apply_order_message(payload, book);
-    };
-
-    if (checkpoint_times.empty()) {
-        itch::detail::for_each_symbol_order_message(input, symbol, apply_message, [](ByteBuffer) {}, reader);
-        return { std::move(book), {} };
-    }
-
-    std::ranges::sort(checkpoint_times);
-    const auto duplicates{ std::ranges::unique(checkpoint_times) };
-    checkpoint_times.erase(duplicates.begin(), duplicates.end());
-
     std::vector<BookCheckpoint> checkpoints;
     checkpoints.reserve(checkpoint_times.size());
-    ItchTimestamp last_timestamp{};
 
-    const auto record_checkpoints_before = [&](const ItchTimestamp timestamp) {
-        while (checkpoints.size() < checkpoint_times.size() && checkpoint_times[checkpoints.size()] < timestamp) {
-            checkpoints.push_back({ checkpoint_times[checkpoints.size()], book.best(Side::BID), book.best(Side::ASK) });
-        }
-    };
-
-    const auto observe_timestamp = [&](const ByteBuffer payload) {
-        const auto timestamp{ decode_timestamp(payload) };
-
-        if (timestamp < last_timestamp) {
-            throw std::runtime_error{ "ITCH timestamps must be in order for checkpoint replay" };
-        }
-
-        // Wait for a later timestamp so the snapshot includes every update at the cutoff.
-        record_checkpoints_before(timestamp);
-        last_timestamp = timestamp;
-    };
-
-    itch::detail::for_each_symbol_order_message(
+    itch::detail::for_each_symbol_order_message_with_checkpoints(
         input,
         symbol,
-        apply_message,
-        observe_timestamp,
+        std::move(checkpoint_times),
+        [&](const ByteBuffer payload) { itch::detail::apply_order_message(payload, book); },
+        [&](const ItchTimestamp time) {
+            checkpoints.push_back({ time, book.best(Side::BID), book.best(Side::ASK) });
+        },
         reader
     );
-
-    if (checkpoint_times.back() > last_timestamp) {
-        throw std::runtime_error{ "A checkpoint is later than the final ITCH timestamp" };
-    }
-    record_checkpoints_before(last_timestamp + ItchTimestamp{ 1 });
 
     return { std::move(book), std::move(checkpoints) };
 }
@@ -268,6 +281,47 @@ template <typename Book = Orderbook>
 Book replay_symbol(std::istream& input, const std::string_view symbol)
 {
     return replay_symbol<Book>(input, symbol, {}).book;
+}
+
+// Buffers the selected updates and remaps order references before building the book.
+inline BookReplayResult<DenseIndexedLadderOrderbook> replay_dense_symbol(
+    std::istream& input,
+    const std::string_view symbol,
+    std::vector<ItchTimestamp> checkpoint_times,
+    const itch::FrameReader reader = itch::FrameReader::PER_FRAME
+)
+{
+    std::vector<itch::OrderEvent> events;
+    std::vector<std::pair<ItchTimestamp, std::size_t>> checkpoint_offsets;
+    checkpoint_offsets.reserve(checkpoint_times.size());
+
+    itch::detail::for_each_symbol_order_message_with_checkpoints(
+        input,
+        symbol,
+        std::move(checkpoint_times),
+        [&](const ByteBuffer payload) { events.push_back(itch::decode_order_event(payload)); },
+        [&](const ItchTimestamp time) { checkpoint_offsets.emplace_back(time, events.size()); },
+        reader
+    );
+
+    DenseIndexedLadderOrderbook book{ itch::remap_order_references(events) };
+    std::vector<BookCheckpoint> checkpoints;
+    checkpoints.reserve(checkpoint_offsets.size());
+    std::size_t next_event{};
+
+    const auto apply_until = [&](const std::size_t end) {
+        for (; next_event < end; ++next_event) {
+            itch::apply_order_event(events[next_event], book);
+        }
+    };
+
+    for (const auto& [time, end] : checkpoint_offsets) {
+        apply_until(end);
+        checkpoints.push_back({ time, book.best(Side::BID), book.best(Side::ASK) });
+    }
+    apply_until(events.size());
+
+    return { std::move(book), std::move(checkpoints) };
 }
 
 inline std::vector<itch::OrderEvent> load_symbol_order_events(

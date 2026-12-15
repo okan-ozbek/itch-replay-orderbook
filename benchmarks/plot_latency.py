@@ -10,6 +10,7 @@ BOOKS = {
     "sorted-vector": ("Sorted vector", "#E2A383"),
     "price-ladder": ("Price ladder", "#B195D4"),
     "indexed-ladder": ("Indexed ladder", "#6EB59F"),
+    "indexed-ladder-dense": ("Indexed ladder (dense)", "#1C698D"),
 }
 PERCENTILES = {0: "Min", 50: "p50", 95: "p95", 99: "p99", 100: "Max"}
 BIN_NS = 20
@@ -24,7 +25,7 @@ def label(x, y, value, size=14, anchor="start", weight=400):
     )
 
 
-def start_chart(title, description):
+def start_chart(title, description, books):
     parts = [
         '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="430" viewBox="0 0 900 430" '
         'role="img" aria-labelledby="title description">',
@@ -34,7 +35,8 @@ def start_chart(title, description):
         '<g font-family="Arial, system-ui, sans-serif" fill="#172337">',
         label(34, 39, title, size=24, weight=700),
     ]
-    for (name, color), x in zip(BOOKS.values(), (34, 190, 362, 529)):
+    for book, x in zip(books, (34, 184, 342, 493, 654)):
+        name, color = BOOKS[book]
         parts.append(f'<path d="M {x} 69 h 19" stroke="{color}" stroke-width="4"/>')
         parts.append(label(x + 27, 74, name, size=13))
     return parts
@@ -84,15 +86,17 @@ def draw_distribution(counts):
 
     parts = start_chart(
         "Order-update latency distribution",
-        f"Measured updates per {BIN_NS} nanosecond band, from 0 to {COUNT_LIMIT_NS} nanoseconds.",
+        f"Measured updates per {BIN_NS} nanosecond band, from 0 to {COUNT_LIMIT_NS} nanoseconds. "
+        "Dense order references are prepared before timing.",
+        counts,
     )
     draw_axes(parts, range(0, ceiling + 1, step), y, f"Sampled updates per {BIN_NS} ns")
     for ns in range(0, COUNT_LIMIT_NS + 1, 50):
         parts.append(label(x(ns), BOTTOM + 21, str(ns), size=12, anchor="middle"))
     parts.append(label((LEFT + RIGHT) / 2, 409, "Latency per update (ns)", anchor="middle"))
 
-    for book, (_, color) in BOOKS.items():
-        series = counts[book]
+    for book, series in counts.items():
+        _, color = BOOKS[book]
         points = [(LEFT, y(series[0]))]
         points.extend((x((index + 0.5) * BIN_NS), y(count)) for index, count in enumerate(series))
         points.append((RIGHT, y(series[-1])))
@@ -111,7 +115,9 @@ def draw_percentiles(percentiles):
 
     parts = start_chart(
         "Order-update latency percentiles",
-        "Grouped bars compare the minimum, p50, p95, p99 and maximum on a logarithmic nanosecond scale.",
+        "Grouped bars compare the minimum, p50, p95, p99 and maximum on a logarithmic nanosecond scale. "
+        "Dense order references are prepared before timing.",
+        percentiles,
     )
     draw_axes(parts, (10 ** i for i in range(math.floor(log_ceiling) + 1)), y, "Latency (ns, log scale)")
     group_width = (RIGHT - LEFT) / len(PERCENTILES)
@@ -121,9 +127,10 @@ def draw_percentiles(percentiles):
     for group, (percentile, heading) in enumerate(PERCENTILES.items()):
         center = LEFT + (group + 0.5) * group_width
         parts.append(label(center, BOTTOM + 27, heading, anchor="middle", weight=650))
-        for index, (book, (_, color)) in enumerate(BOOKS.items()):
-            ns = percentiles[book][percentile]
-            x = center + (index - (len(BOOKS) - 1) / 2) * bar_step
+        for index, (book, values) in enumerate(percentiles.items()):
+            _, color = BOOKS[book]
+            ns = values[percentile]
+            x = center + (index - (len(percentiles) - 1) / 2) * bar_step
             top = y(ns)
             parts.append(
                 f'<rect x="{x - bar_width / 2:.2f}" y="{top:.2f}" width="{bar_width}" '
@@ -154,7 +161,8 @@ def main():
         if book in percentiles:
             percentiles[book][int(float(row["percentile"]))] = float(row["ns"])
 
-    counts = {book: [0] * (COUNT_LIMIT_NS // BIN_NS) for book in BOOKS}
+    percentiles = {book: values for book, values in percentiles.items() if values}
+    counts = {book: [0] * (COUNT_LIMIT_NS // BIN_NS) for book in percentiles}
     for row in read_csv(args.counts):
         book = row["book"]
         ns = round(float(row["ns"]))

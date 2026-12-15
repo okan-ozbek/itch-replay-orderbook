@@ -245,9 +245,14 @@ TEST_CASE("All books agree after every order event", "[Orderbook]")
     SortedVectorOrderbook sorted_vector;
     PriceLadderOrderbook ladder;
     IndexedLadderOrderbook indexed_ladder;
+    auto dense_events{ events };
+    DenseIndexedLadderOrderbook dense_ladder{ itch::remap_order_references(dense_events) };
 
     const auto order_fields = [](const Order& order) {
         return std::tie(order.id, order.quantity, order.price, order.side);
+    };
+    const auto order_fields_without_reference = [](const Order& order) {
+        return std::tie(order.quantity, order.price, order.side);
     };
 
     for (std::size_t index{}; index < events.size(); ++index) {
@@ -256,6 +261,7 @@ TEST_CASE("All books agree after every order event", "[Orderbook]")
         itch::apply_order_event(events[index], sorted_vector);
         itch::apply_order_event(events[index], ladder);
         itch::apply_order_event(events[index], indexed_ladder);
+        itch::apply_order_event(dense_events[index], dense_ladder);
 
         CHECK(sorted_vector.best(Side::BID) == map.best(Side::BID));
         CHECK(sorted_vector.best(Side::ASK) == map.best(Side::ASK));
@@ -263,12 +269,17 @@ TEST_CASE("All books agree after every order event", "[Orderbook]")
         CHECK(ladder.best(Side::ASK) == map.best(Side::ASK));
         CHECK(indexed_ladder.best(Side::BID) == map.best(Side::BID));
         CHECK(indexed_ladder.best(Side::ASK) == map.best(Side::ASK));
+        CHECK(dense_ladder.best(Side::BID) == map.best(Side::BID));
+        CHECK(dense_ladder.best(Side::ASK) == map.best(Side::ASK));
 
         for (Price price{ 96 }; price <= 112; ++price) {
             CAPTURE(price);
             CHECK(std::ranges::equal(sorted_vector.find(price), map.find(price), {}, order_fields, order_fields));
             CHECK(std::ranges::equal(ladder.find(price), map.find(price), {}, order_fields, order_fields));
             CHECK(std::ranges::equal(indexed_ladder.find(price), map.find(price), {}, order_fields, order_fields));
+            CHECK(std::ranges::equal(
+                dense_ladder.find(price), map.find(price), {}, order_fields_without_reference, order_fields_without_reference
+            ));
         }
     }
 
@@ -352,4 +363,33 @@ TEST_CASE("The indexed ladder preserves FIFO order through index growth and slot
     CHECK(std::ranges::equal(indexed.find(fallback_price), map.find(fallback_price), {}, order_fields, order_fields));
     CHECK(indexed.best(Side::BID) == map.best(Side::BID));
     CHECK_FALSE(indexed.best(Side::ASK).has_value());
+}
+
+TEST_CASE("Indexed book copies own their cached grid and fallback levels", "[Orderbook]")
+{
+    constexpr Price grid_price{ 999900 };
+    constexpr Price fallback_price{ 999901 };
+    IndexedLadderOrderbook original;
+    original.add({ 1, 10, grid_price, Side::BID });
+    original.add({ 2, 20, fallback_price, Side::ASK });
+    original.add({ 3, 30, fallback_price, Side::ASK });
+    original.remove(3);
+
+    IndexedLadderOrderbook copied{ original };
+    IndexedLadderOrderbook assigned;
+    assigned = original;
+    original.remove(1);
+    original.remove(2);
+
+    IndexedLadderOrderbook moved{ std::move(copied) };
+    moved.execute(1, 4);
+    moved.remove(2);
+    CHECK((moved.best(Side::BID) == BestQuote{ { grid_price, 6 } }));
+    CHECK_FALSE(moved.best(Side::ASK).has_value());
+    CHECK_FALSE(original.best(Side::BID).has_value());
+
+    moved = std::move(assigned);
+    moved.cancel(2, 5);
+    CHECK((moved.best(Side::BID) == BestQuote{ { grid_price, 10 } }));
+    CHECK((moved.best(Side::ASK) == BestQuote{ { fallback_price, 15 } }));
 }

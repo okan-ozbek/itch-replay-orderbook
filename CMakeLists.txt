@@ -34,6 +34,14 @@ INCLUDE(CTest)
 INCLUDE("${catch2_SOURCE_DIR}/extras/Catch.cmake")
 catch_discover_tests(itch_replay_tests)
 
+IF(BUILD_TESTING)
+    ADD_TEST(
+        NAME itch_replay_dense_cli
+        COMMAND itch_replay "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/multi-symbol.itch" ALPHA --book indexed-ladder-dense
+    )
+    SET_TESTS_PROPERTIES(itch_replay_dense_cli PROPERTIES PASS_REGULAR_EXPRESSION "BID: 70 shares at 999900")
+ENDIF()
+
 OPTION(ITCH_BUILD_BENCHMARKS "Build the ITCH replay benchmarks" OFF)
 
 IF(ITCH_BUILD_BENCHMARKS)
