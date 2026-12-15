@@ -638,8 +638,11 @@ TEST_CASE("Streaming checkpoints include all updates at the requested time", "[R
 
     SECTION("Snapshots are chronological and preserve the state at each cutoff")
     {
+        const std::vector<ItchTimestamp> times{ 12h, 10h, 9h, 10h - 1ns, 10h, 11h };
         auto input{ frame_stream(frames) };
-        const auto [book, checkpoints]{ replay_symbol(input, "ALPHA", { 12h, 10h, 9h, 10h - 1ns, 10h, 11h }) };
+        const auto [book, checkpoints]{ replay_symbol(input, "ALPHA", times) };
+        auto dense_input{ frame_stream(frames) };
+        const auto [dense_book, dense_checkpoints]{ replay_dense_symbol(dense_input, "ALPHA", times) };
 
         REQUIRE(checkpoints.size() == 5);
         CHECK(checkpoints[0].time == 9h);
@@ -656,6 +659,15 @@ TEST_CASE("Streaming checkpoints include all updates at the requested time", "[R
         CHECK(checkpoints[4].time == 12h);
         CHECK(checkpoints[4].bid == book.best(Side::BID));
         CHECK(checkpoints[4].ask == book.best(Side::ASK));
+        REQUIRE(dense_checkpoints.size() == checkpoints.size());
+        for (std::size_t index{}; index < checkpoints.size(); ++index) {
+            CAPTURE(index);
+            CHECK(dense_checkpoints[index].time == checkpoints[index].time);
+            CHECK(dense_checkpoints[index].bid == checkpoints[index].bid);
+            CHECK(dense_checkpoints[index].ask == checkpoints[index].ask);
+        }
+        CHECK(dense_book.best(Side::BID) == book.best(Side::BID));
+        CHECK(dense_book.best(Side::ASK) == book.best(Side::ASK));
     }
 
     SECTION("The capture does not cover the requested time")

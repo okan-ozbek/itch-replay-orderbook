@@ -1,7 +1,10 @@
 #ifndef ITCH_REPLAY_ORDERBOOK_ORDER_EVENT_H
 #define ITCH_REPLAY_ORDERBOOK_ORDER_EVENT_H
 
+#include <cstddef>
+#include <span>
 #include <stdexcept>
+#include <unordered_map>
 #include <variant>
 
 #include "itch_decoder.h"
@@ -106,6 +109,41 @@ template <typename Book>
 void apply_order_event(const OrderEvent& event, Book& book)
 {
     std::visit(detail::ApplyOrderEvent{ book }, event);
+}
+
+// Assign one dense reference to each original reference across the complete workload.
+inline std::size_t remap_order_references(const std::span<OrderEvent> events)
+{
+    std::unordered_map<OrderReference, OrderReference> references;
+    const auto remap = [&](OrderReference& reference) {
+        reference = references.try_emplace(reference, references.size()).first->second;
+    };
+
+    for (auto& event : events) {
+        std::visit([&](auto& order_event) {
+            if constexpr (
+                requires { order_event.id; }
+            ) {
+                remap(order_event.id);
+            }
+            else if constexpr (
+                requires { order_event.change.reference; }
+            ) {
+                remap(order_event.change.reference);
+            }
+            else if constexpr (
+                requires { order_event.reference; }
+            ) {
+                remap(order_event.reference);
+            }
+            else {
+                remap(order_event.old_reference);
+                remap(order_event.new_reference);
+            }
+        }, event);
+    }
+
+    return references.size();
 }
 
 } // namespace itch

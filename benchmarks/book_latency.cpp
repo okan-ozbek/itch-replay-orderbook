@@ -140,17 +140,18 @@ std::vector<std::size_t> sample_positions(const std::size_t event_count)
     return positions;
 }
 
-template <typename Book>
+template <typename Book, typename... Args>
 void measure_book(
     const std::string_view name,
     const std::span<const itch::OrderEvent> events,
     const std::span<const std::size_t> positions,
     const double tick_ns,
-    std::ofstream& counts
+    std::ofstream& counts,
+    const Args&... args
 )
 {
     {
-        Book book;
+        Book book{ args... };
 
         for (const auto& event : events) {
             itch::apply_order_event(event, book);
@@ -163,7 +164,7 @@ void measure_book(
     samples.reserve(positions.size() * passes);
 
     for (std::size_t pass{ 0 }; pass < passes; ++pass) {
-        Book book;
+        Book book{ args... };
         std::size_t cursor{ 0 };
 
         for (const auto position : positions) {
@@ -207,7 +208,7 @@ int main(int argc, char* argv[])
             throw std::runtime_error{ std::format("Could not open '{}'", argv[1]) };
         }
 
-        const auto events{ load_symbol_order_events(input, argv[2]) };
+        auto events{ load_symbol_order_events(input, argv[2]) };
 
         if (events.empty()) {
             throw std::runtime_error{ std::format("Symbol '{}' has no displayed order events", argv[2]) };
@@ -240,6 +241,11 @@ int main(int argc, char* argv[])
         measure_book<SortedVectorOrderbook>("sorted-vector", events, positions, tick_ns, counts);
         measure_book<PriceLadderOrderbook>("price-ladder", events, positions, tick_ns, counts);
         measure_book<IndexedLadderOrderbook>("indexed-ladder", events, positions, tick_ns, counts);
+
+        const auto dense_reference_count{ itch::remap_order_references(events) };
+        measure_book<DenseIndexedLadderOrderbook>(
+            "indexed-ladder-dense", events, positions, tick_ns, counts, dense_reference_count
+        );
 
         if (counts.is_open()) {
             counts.close();

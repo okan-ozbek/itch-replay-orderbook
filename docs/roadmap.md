@@ -19,6 +19,8 @@ For multi-config builds, use `build-benchmarks/Release/`. Windows executables en
 
 Compare median `items_per_second` on the same predecoded events. `peak_book_bytes` covers the book object and its peak live allocations, measured in a separate pass.
 
+The `book_updates/indexed-ladder` case uses the capture's order references. The `book_updates/indexed-ladder-dense` case remaps them to array indices before timing starts. Both use the same book with cached price levels. File reads, decoding, reference remapping, and book construction are outside the timed update loop. Peak book memory excludes the decoded event buffer and the temporary reference map.
+
 ## Measure per-order latency
 
 ```sh
@@ -26,7 +28,7 @@ Compare median `items_per_second` on the same predecoded events. `peak_book_byte
 python benchmarks/plot_latency.py data/itch/aapl-latency.csv data/itch/aapl-latency-counts.csv data/itch
 ```
 
-The collector times one in eight updates across five passes while applying every event. On x86-64 it uses RDTSCP and an invariant timestamp counter. The CSV includes an empty timing measurement for reference.
+The collector times one in eight updates across five passes while applying every event. Dense references are precomputed before sampling. On x86-64 it uses RDTSCP and an invariant timestamp counter. The CSV includes an empty timing measurement for reference.
 
 ## Compare the frame readers
 
@@ -39,3 +41,5 @@ foreach ($reader in 'per-frame', 'block', 'read-ahead') {
 ```
 
 Warm up each reader, alternate the order over repeated runs, and compare median wall time. Add `--at 10:00 --at 12:00` to check quote parity separately. Checkpoints use Eastern Time.
+
+To compare full-file streaming and dense replay, keep `--reader read-ahead` fixed and alternate `--book indexed-ladder` and `--book indexed-ladder-dense`. Take five measurements per mode after warming the file cache. Each process reads the capture, and dense mode buffers and remaps the selected updates during the measurement.

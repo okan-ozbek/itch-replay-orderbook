@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="308" viewBox="0 0 900 308"
+     role="img" aria-labelledby="title description">
+  <title id="title">AAPL book throughput and full-file replay</title>
+  <desc id="description">After preprocessing, the dense indexed ladder applies 83.94 million updates per
+    second, versus 37.22 million with original references and 34.49 million for the previous indexed ladder.
+    Full-file replay takes 970 milliseconds in dense mode and 857 milliseconds with original references.</desc>
+  <rect width="900" height="308" rx="8" fill="#ffffff"/>
+  <g font-family="Arial, system-ui, sans-serif" fill="#172337">
+    <text x="34" y="39" font-size="24" font-weight="700">AAPL book throughput and replay</text>
+    <text x="34" y="64" font-size="14" fill="#536579">1.51 million selected updates from an 8.25 GB capture</text>
+
+    <path d="M450 92V275" stroke="#dde4ec"/>
+    <text x="34" y="108" font-size="18" font-weight="700">Book update throughput</text>
+    <text x="478" y="108" font-size="18" font-weight="700">Full-file replay time</text>
+    <g font-size="13" fill="#536579">
+      <text x="34" y="130">Millions of updates/s, after preprocessing</text>
+      <text x="478" y="130">Milliseconds, including preprocessing</text>
+    </g>
+
+    <g font-size="14">
+      <text x="34" y="168">Previous indexed</text>
+      <text x="34" y="201">Original references</text>
+      <text x="34" y="234">Dense references</text>
+      <text x="478" y="168">Original references</text>
+      <text x="478" y="201">Dense references</text>
+    </g>
+    <path d="M174 146V244 M618 146V211" stroke="#a5b1bf"/>
+    <rect x="174" y="154" width="80.48" height="19" rx="2" fill="#9BA9BA"/>
+    <rect x="174" y="187" width="86.85" height="19" rx="2" fill="#6EB59F"/>
+    <rect x="174" y="220" width="195.86" height="19" rx="2" fill="#1C698D"/>
+    <rect x="618" y="154" width="171.40" height="19" rx="2" fill="#6EB59F"/>
+    <rect x="618" y="187" width="194.00" height="19" rx="2" fill="#1C698D"/>
+    <g font-size="14" font-weight="700">
+      <text x="264" y="168">34.49</text>
+      <text x="270" y="201">37.22</text>
+      <text x="379" y="234">83.94</text>
+      <text x="799" y="168">857</text>
+      <text x="822" y="201">970</text>
+    </g>
+    <g font-size="15" font-weight="700">
+      <text x="34" y="281">2.43× the previous indexed-ladder rate</text>
+      <text x="478" y="281">13% longer with dense references</text>
+    </g>
+  </g>
+</svg>

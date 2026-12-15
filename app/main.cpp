@@ -29,7 +29,8 @@ enum class BookImplementation
     MAP,
     SORTED_VECTOR,
     PRICE_LADDER,
-    INDEXED_LADDER
+    INDEXED_LADDER,
+    DENSE_INDEXED_LADDER
 };
 
 struct ReplayOptions
@@ -116,8 +117,12 @@ BookImplementation parse_book_implementation(const std::string_view book)
         return BookImplementation::INDEXED_LADDER;
     }
 
+    if (book == "indexed-ladder-dense") {
+        return BookImplementation::DENSE_INDEXED_LADDER;
+    }
+
     throw std::runtime_error{
-        std::format("Unknown book '{}'. Use map, sorted-vector, price-ladder, or indexed-ladder", book)
+        std::format("Unknown book '{}'. Use map, sorted-vector, price-ladder, indexed-ladder, or indexed-ladder-dense", book)
     };
 }
 
@@ -157,7 +162,7 @@ ReplayOptions parse_replay_options(const int argc, char* argv[], const int first
         }
 
         if (index + 1 == argc) {
-            throw std::runtime_error{ "--book requires map, sorted-vector, price-ladder, or indexed-ladder" };
+            throw std::runtime_error{ "--book requires map, sorted-vector, price-ladder, indexed-ladder, or indexed-ladder-dense" };
         }
 
         options.book = parse_book_implementation(argv[index + 1]);
@@ -203,9 +208,9 @@ void print_checkpoint(const BookCheckpoint& checkpoint)
 }
 
 template <typename Book>
-void print_symbol_replay(std::istream& input, const std::string_view symbol, std::vector<ItchTimestamp> checkpoint_times, const itch::FrameReader reader)
+void print_symbol_replay(const std::string_view symbol, const BookReplayResult<Book>& result)
 {
-    const auto [book, checkpoints]{ replay_symbol<Book>(input, symbol, std::move(checkpoint_times), reader) };
+    const auto& [book, checkpoints]{ result };
 
     std::cout << std::format("Symbol: {}\n", symbol);
 
@@ -243,15 +248,6 @@ void print_message_counts(const MessageCounts& counts)
 
 } // namespace
 
-bool is_valid_argc(const int argc, const bool inspect_mode)
-{
-    if (inspect_mode) {
-        return argc >= 3 && (argc - 3) % 2 == 0;
-    }
-
-    return argc >= 2 && (argc - 2) % 2 == 0;
-}
-
 bool is_inspect_mode(const int argc, char* argv[])
 {
     return
@@ -269,21 +265,24 @@ bool is_replay_symbol(const int argc, char* argv[])
 
 int main(const int argc, char* argv[])
 {
-    if (!is_valid_argc(argc, is_inspect_mode(argc, argv))) {
+    const bool inspect_mode{ is_inspect_mode(argc, argv) };
+    const bool symbol_replay{ is_replay_symbol(argc, argv) };
+    const int first_option{ inspect_mode || symbol_replay ? 3 : 2 };
+
+    if (argc < first_option || (argc - first_option) % 2 != 0) {
         std::cerr << std::format(
         "{}\n{}\n{}\n",
-            "Usage: itch_replay <itch-file> [symbol [--book map|sorted-vector|price-ladder|indexed-ladder]",
+            "Usage: itch_replay <itch-file> [symbol [--book map|sorted-vector|price-ladder|indexed-ladder|indexed-ladder-dense]",
             "[--at HH:MM[:SS]]...] [--reader block|per-frame|read-ahead]",
-            "itch_replay --inspect <itch-file> [--reader block|per-frame"
+            "itch_replay --inspect <itch-file> [--reader block|per-frame|read-ahead]"
         );
 
         return EXIT_FAILURE;
     }
 
     try {
-        const int first_option{ is_inspect_mode(argc, argv) || is_replay_symbol(argc, argv) ? 3 : 2 };
-        auto [book, reader, checkpoint_times]{ parse_replay_options(argc, argv, first_option, is_replay_symbol(argc, argv)) };
-        const auto* path{ is_inspect_mode(argc, argv) ? argv[2] : argv[1] };
+        auto [book, reader, checkpoint_times]{ parse_replay_options(argc, argv, first_option, symbol_replay) };
+        const auto* path{ inspect_mode ? argv[2] : argv[1] };
 
         if (reader == itch::FrameReader::READ_AHEAD && !std::filesystem::is_regular_file(path)) {
             throw std::runtime_error{ "The read-ahead reader requires a regular file" };
@@ -291,27 +290,30 @@ int main(const int argc, char* argv[])
 
         auto input{ open_input(path) };
 
-        if (is_inspect_mode(argc, argv)) {
+        if (inspect_mode) {
             print_message_counts(inspect(input, reader));
 
             return EXIT_SUCCESS;
         }
 
-        if (is_replay_symbol(argc, argv)) {
+        if (symbol_replay) {
             const std::string_view symbol{ argv[2] };
 
             switch (book) {
             case BookImplementation::SORTED_VECTOR:
-                print_symbol_replay<SortedVectorOrderbook>(input, symbol, std::move(checkpoint_times), reader);
+                print_symbol_replay(symbol, replay_symbol<SortedVectorOrderbook>(input, symbol, std::move(checkpoint_times), reader));
                 break;
             case BookImplementation::PRICE_LADDER:
-                print_symbol_replay<PriceLadderOrderbook>(input, symbol, std::move(checkpoint_times), reader);
+                print_symbol_replay(symbol, replay_symbol<PriceLadderOrderbook>(input, symbol, std::move(checkpoint_times), reader));
                 break;
             case BookImplementation::INDEXED_LADDER:
-                print_symbol_replay<IndexedLadderOrderbook>(input, symbol, std::move(checkpoint_times), reader);
+                print_symbol_replay(symbol, replay_symbol<IndexedLadderOrderbook>(input, symbol, std::move(checkpoint_times), reader));
+                break;
+            case BookImplementation::DENSE_INDEXED_LADDER:
+                print_symbol_replay(symbol, replay_dense_symbol(input, symbol, std::move(checkpoint_times), reader));
                 break;
             default:
-                print_symbol_replay<Orderbook>(input, symbol, std::move(checkpoint_times), reader);
+                print_symbol_replay(symbol, replay_symbol(input, symbol, std::move(checkpoint_times), reader));
                 break;
             }
 
@@ -327,7 +329,7 @@ int main(const int argc, char* argv[])
         return EXIT_SUCCESS;
     }
     catch (const std::exception& error) {
-        std::cerr << std::format("{} failed: {}\n", is_inspect_mode(argc, argv) ? "Inspection" : "Replay", error.what());
+        std::cerr << std::format("{} failed: {}\n", inspect_mode ? "Inspection" : "Replay", error.what());
 
         return EXIT_FAILURE;
     }
