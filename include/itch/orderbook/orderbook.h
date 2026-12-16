@@ -36,6 +36,11 @@ using Orders = std::vector<Order>;
 
 namespace detail {
 
+[[noreturn]] inline void throw_missing_orderbook_state(const char* message)
+{
+    throw std::logic_error{ message };
+}
+
 template <template <typename> typename Allocator>
 using BookOrders = std::vector<Order, Allocator<Order>>;
 
@@ -209,13 +214,13 @@ private:
     {
         auto& order{ indexed_order->second };
         const auto level{ levels.find(order.price) };
-        if (level == levels.end()) {
-            throw std::logic_error{ "Indexed order has no price level" };
+        if (level == levels.end()) [[unlikely]] {
+            throw_missing_orderbook_state("Indexed order has no price level");
         }
 
         auto& orders{ level->second };
-        if (orders.empty()) {
-            throw std::logic_error{ "Price level is empty" };
+        if (orders.empty()) [[unlikely]] {
+            throw_missing_orderbook_state("Price level is empty");
         }
 
         const auto resting_order = std::find_if(
@@ -223,8 +228,8 @@ private:
             orders.end(),
             [id = indexed_order->first](const Order& candidate) { return candidate.id == id; }
         );
-        if (resting_order == orders.end()) {
-            throw std::logic_error{ "Indexed order is missing from its price level" };
+        if (resting_order == orders.end()) [[unlikely]] {
+            throw_missing_orderbook_state("Indexed order is missing from its price level");
         }
 
         order.fill(quantity);
