@@ -22,6 +22,8 @@
 #include <itch/orderbook/order_event.h>
 #include <itch/orderbook/orderbook.h>
 
+namespace itch {
+
 struct SymbolOrderbook
 {
     std::string symbol;
@@ -46,7 +48,7 @@ struct BookReplayResult
 
 using SymbolReplayResult = BookReplayResult<Orderbook>;
 
-namespace itch::detail {
+namespace detail {
 
 template <typename Book>
 void apply_order_message(const ByteBuffer payload, Book& book)
@@ -196,11 +198,11 @@ void for_each_symbol_order_message_with_checkpoints(
     }
 }
 
-} // namespace itch::detail
+} // namespace detail
 
 void replay(const ByteBuffer bytes, Orderbook& book);
 
-void replay(std::istream& input, Orderbook& book, const itch::FrameReader reader = itch::FrameReader::PER_FRAME);
+void replay(std::istream& input, Orderbook& book, const FrameReader reader = FrameReader::PER_FRAME);
 
 void replay(const ByteBuffer bytes, SymbolOrderbooks& books);
 
@@ -209,18 +211,18 @@ BookReplayResult<Book> replay_symbol(
     std::istream& input,
     const std::string_view symbol,
     std::vector<ItchTimestamp> checkpoint_times,
-    const itch::FrameReader reader = itch::FrameReader::PER_FRAME
+    const FrameReader reader = FrameReader::PER_FRAME
 )
 {
     Book book{};
     std::vector<BookCheckpoint> checkpoints;
     checkpoints.reserve(checkpoint_times.size());
 
-    itch::detail::for_each_symbol_order_message_with_checkpoints(
+    detail::for_each_symbol_order_message_with_checkpoints(
         input,
         symbol,
         std::move(checkpoint_times),
-        [&](const ByteBuffer payload) { itch::detail::apply_order_message(payload, book); },
+        [&](const ByteBuffer payload) { detail::apply_order_message(payload, book); },
         [&](const ItchTimestamp time) {
             checkpoints.push_back({ time, book.best(Side::BID), book.best(Side::ASK) });
         },
@@ -242,30 +244,30 @@ inline BookReplayResult<DenseIndexedLadderOrderbook> replay_dense_symbol(
     std::istream& input,
     const std::string_view symbol,
     std::vector<ItchTimestamp> checkpoint_times,
-    const itch::FrameReader reader = itch::FrameReader::PER_FRAME
+    const FrameReader reader = FrameReader::PER_FRAME
 )
 {
-    std::vector<itch::OrderEvent> events;
+    std::vector<OrderEvent> events;
     std::vector<std::pair<ItchTimestamp, std::size_t>> checkpoint_offsets;
     checkpoint_offsets.reserve(checkpoint_times.size());
 
-    itch::detail::for_each_symbol_order_message_with_checkpoints(
+    detail::for_each_symbol_order_message_with_checkpoints(
         input,
         symbol,
         std::move(checkpoint_times),
-        [&](const ByteBuffer payload) { events.push_back(itch::decode_order_event(payload)); },
+        [&](const ByteBuffer payload) { events.push_back(decode_order_event(payload)); },
         [&](const ItchTimestamp time) { checkpoint_offsets.emplace_back(time, events.size()); },
         reader
     );
 
-    DenseIndexedLadderOrderbook book{ itch::remap_order_references(events) };
+    DenseIndexedLadderOrderbook book{ remap_order_references(events) };
     std::vector<BookCheckpoint> checkpoints;
     checkpoints.reserve(checkpoint_offsets.size());
     std::size_t next_event{};
 
     const auto apply_until = [&](const std::size_t end) {
         for (; next_event < end; ++next_event) {
-            itch::apply_order_event(events[next_event], book);
+            apply_order_event(events[next_event], book);
         }
     };
 
@@ -278,9 +280,11 @@ inline BookReplayResult<DenseIndexedLadderOrderbook> replay_dense_symbol(
     return { std::move(book), std::move(checkpoints) };
 }
 
-std::vector<itch::OrderEvent> load_symbol_order_events(
+std::vector<OrderEvent> load_symbol_order_events(
     std::istream& input,
     const std::string_view symbol
 );
+
+} // namespace itch
 
 #endif // ITCH_REPLAY_ORDERBOOK_REPLAY_H

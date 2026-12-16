@@ -37,7 +37,7 @@ struct ReplayOptions
 {
     BookImplementation book{ BookImplementation::MAP };
     itch::FrameReader reader{ itch::FrameReader::BLOCK };
-    std::vector<ItchTimestamp> checkpoint_times;
+    std::vector<itch::ItchTimestamp> checkpoint_times;
 };
 
 std::ifstream open_input(const char* path)
@@ -51,7 +51,7 @@ std::ifstream open_input(const char* path)
     return input;
 }
 
-ItchTimestamp parse_checkpoint_time(const std::string_view time)
+itch::ItchTimestamp parse_checkpoint_time(const std::string_view time)
 {
     const bool with_seconds{ time.size() == 8 };
 
@@ -171,7 +171,7 @@ ReplayOptions parse_replay_options(const int argc, char* argv[], const int first
     return options;
 }
 
-void print_quote(const std::string_view label, const BestQuote& quote, const bool decimal_prices = false)
+void print_quote(const std::string_view label, const itch::BestQuote& quote, const bool decimal_prices = false)
 {
     if (!quote) {
         std::cout << std::format("{}: empty\n", label);
@@ -180,7 +180,7 @@ void print_quote(const std::string_view label, const BestQuote& quote, const boo
     }
 
     const auto [price, quantity]{ *quote };
-    constexpr Price price_scale{ 10000 };
+    constexpr itch::Price price_scale{ 10000 };
     const auto price_text{ decimal_prices
         ? std::format("${}.{:04}", price / price_scale, price % price_scale)
         : std::to_string(price) };
@@ -191,11 +191,11 @@ void print_quote(const std::string_view label, const BestQuote& quote, const boo
 template <typename Book>
 void print_quotes(const Book& book)
 {
-    print_quote("BID", book.best(Side::BID));
-    print_quote("ASK", book.best(Side::ASK));
+    print_quote("BID", book.best(itch::Side::BID));
+    print_quote("ASK", book.best(itch::Side::ASK));
 }
 
-void print_checkpoint(const BookCheckpoint& checkpoint)
+void print_checkpoint(const itch::BookCheckpoint& checkpoint)
 {
     const std::chrono::hh_mm_ss time{ std::chrono::floor<std::chrono::seconds>(checkpoint.time) };
 
@@ -208,7 +208,7 @@ void print_checkpoint(const BookCheckpoint& checkpoint)
 }
 
 template <typename Book>
-void print_symbol_replay(const std::string_view symbol, const BookReplayResult<Book>& result)
+void print_symbol_replay(const std::string_view symbol, const itch::BookReplayResult<Book>& result)
 {
     const auto& [book, checkpoints]{ result };
 
@@ -225,7 +225,7 @@ void print_symbol_replay(const std::string_view symbol, const BookReplayResult<B
     print_quotes(book);
 }
 
-void print_message_counts(const MessageCounts& counts)
+void print_message_counts(const itch::MessageCounts& counts)
 {
     const auto total{ std::accumulate(counts.begin(), counts.end(), std::size_t{}) };
     std::cout << std::format("Messages: {}\n", total);
@@ -246,8 +246,6 @@ void print_message_counts(const MessageCounts& counts)
     }
 }
 
-} // namespace
-
 bool is_inspect_mode(const int argc, char* argv[])
 {
     return
@@ -262,6 +260,8 @@ bool is_replay_symbol(const int argc, char* argv[])
         argc > 2 &&
         !std::string_view{ argv[2] }.starts_with("--");
 }
+
+} // namespace
 
 int main(const int argc, char* argv[])
 {
@@ -291,7 +291,7 @@ int main(const int argc, char* argv[])
         auto input{ open_input(path) };
 
         if (inspect_mode) {
-            print_message_counts(inspect(input, reader));
+            print_message_counts(itch::inspect(input, reader));
 
             return EXIT_SUCCESS;
         }
@@ -301,19 +301,34 @@ int main(const int argc, char* argv[])
 
             switch (book) {
             case BookImplementation::SORTED_VECTOR:
-                print_symbol_replay(symbol, replay_symbol<SortedVectorOrderbook>(input, symbol, std::move(checkpoint_times), reader));
+                print_symbol_replay(
+                    symbol,
+                    itch::replay_symbol<itch::SortedVectorOrderbook>(input, symbol, std::move(checkpoint_times), reader)
+                );
                 break;
             case BookImplementation::PRICE_LADDER:
-                print_symbol_replay(symbol, replay_symbol<PriceLadderOrderbook>(input, symbol, std::move(checkpoint_times), reader));
+                print_symbol_replay(
+                    symbol,
+                    itch::replay_symbol<itch::PriceLadderOrderbook>(input, symbol, std::move(checkpoint_times), reader)
+                );
                 break;
             case BookImplementation::INDEXED_LADDER:
-                print_symbol_replay(symbol, replay_symbol<IndexedLadderOrderbook>(input, symbol, std::move(checkpoint_times), reader));
+                print_symbol_replay(
+                    symbol,
+                    itch::replay_symbol<itch::IndexedLadderOrderbook>(input, symbol, std::move(checkpoint_times), reader)
+                );
                 break;
             case BookImplementation::DENSE_INDEXED_LADDER:
-                print_symbol_replay(symbol, replay_dense_symbol(input, symbol, std::move(checkpoint_times), reader));
+                print_symbol_replay(
+                    symbol,
+                    itch::replay_dense_symbol(input, symbol, std::move(checkpoint_times), reader)
+                );
                 break;
             default:
-                print_symbol_replay(symbol, replay_symbol(input, symbol, std::move(checkpoint_times), reader));
+                print_symbol_replay(
+                    symbol,
+                    itch::replay_symbol(input, symbol, std::move(checkpoint_times), reader)
+                );
                 break;
             }
 
@@ -321,9 +336,9 @@ int main(const int argc, char* argv[])
         }
 
 
-        Orderbook single_book{};
+        itch::Orderbook single_book{};
 
-        replay(input, single_book, reader);
+        itch::replay(input, single_book, reader);
         print_quotes(single_book);
 
         return EXIT_SUCCESS;

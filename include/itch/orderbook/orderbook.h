@@ -20,11 +20,13 @@
 #include <itch/orderbook/detail/sorted_vector_levels.h>
 #include <itch/orderbook/order.h>
 
+namespace itch {
+
 using BestQuote = std::optional<std::pair<Price, Quantity>>;
 
 using Orders = std::vector<Order>;
 
-namespace itch::detail {
+namespace detail {
 
 template <template <typename> typename Allocator>
 using BookOrders = std::vector<Order, Allocator<Order>>;
@@ -239,10 +241,12 @@ using SortedVectorBook = BasicOrderbook<SortedVectorLevels<BookOrders<Allocator>
 template <template <typename> typename Allocator>
 using PriceLadderBook = BasicOrderbook<PriceLadderLevels<BookOrders<Allocator>, Allocator>, Allocator>;
 
-} // namespace itch::detail
+} // namespace detail
 
-using Orderbook = itch::detail::MapBook<std::allocator>;
-using SortedVectorOrderbook = itch::detail::SortedVectorBook<std::allocator>;
-using PriceLadderOrderbook = itch::detail::PriceLadderBook<std::allocator>;
+using Orderbook = detail::MapBook<std::allocator>;
+using SortedVectorOrderbook = detail::SortedVectorBook<std::allocator>;
+using PriceLadderOrderbook = detail::PriceLadderBook<std::allocator>;
+
+} // namespace itch
 
 #endif //ITCH_REPLAY_ORDERBOOK_ORDERBOOK_H

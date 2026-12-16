@@ -154,7 +154,7 @@ int main(int argc, char* argv[])
             throw std::runtime_error{ std::format("Could not open '{}'", argv[1]) };
         }
 
-        const auto events{ load_symbol_order_events(input, argv[2]) };
+        const auto events{ itch::load_symbol_order_events(input, argv[2]) };
 
         if (events.empty()) {
             throw std::runtime_error{ std::format("Symbol '{}' has no displayed order events", argv[2]) };
@@ -171,29 +171,29 @@ int main(int argc, char* argv[])
         benchmark::AddCustomContext("ladder_max_price", std::to_string(itch::detail::ladder_max_price));
         benchmark::AddCustomContext("ladder_tick_size", std::to_string(itch::detail::ladder_tick_size));
 
-        register_book_benchmark<Orderbook, itch::detail::MapBook<CountingAllocator>>(
+        register_book_benchmark<itch::Orderbook, itch::detail::MapBook<CountingAllocator>>(
             "book_updates/map",
             std::span{ events }
         );
 
-        register_book_benchmark<SortedVectorOrderbook, itch::detail::SortedVectorBook<CountingAllocator>>(
+        register_book_benchmark<itch::SortedVectorOrderbook, itch::detail::SortedVectorBook<CountingAllocator>>(
             "book_updates/sorted-vector",
             std::span{ events }
         );
 
-        register_book_benchmark<PriceLadderOrderbook, itch::detail::PriceLadderBook<CountingAllocator>>(
+        register_book_benchmark<itch::PriceLadderOrderbook, itch::detail::PriceLadderBook<CountingAllocator>>(
             "book_updates/price-ladder",
             std::span{ events }
         );
 
-        register_book_benchmark<IndexedLadderOrderbook, itch::detail::IndexedLadderBook<CountingAllocator>>(
+        register_book_benchmark<itch::IndexedLadderOrderbook, itch::detail::IndexedLadderBook<CountingAllocator>>(
             "book_updates/indexed-ladder",
             std::span{ events }
         );
 
         using CountingDenseIndex = itch::detail::DenseOrderIndex<CountingAllocator>;
         register_book_benchmark<
-            DenseIndexedLadderOrderbook,
+            itch::DenseIndexedLadderOrderbook,
             itch::detail::IndexedLadderBook<CountingAllocator, CountingDenseIndex>
         >("book_updates/indexed-ladder-dense", std::span{ dense_events }, dense_reference_count);
 

@@ -5,6 +5,8 @@
 
 #include <itch/orderbook/types.h>
 
+namespace itch {
+
 struct Order
 {
     OrderReference id;
@@ -27,5 +29,7 @@ struct Order
         return quantity == 0;
     }
 };
+
+} // namespace itch
 
 #endif // ITCH_REPLAY_ORDERBOOK_ORDER_H

@@ -1,14 +1,16 @@
 #include <itch/feed/binary_reader.h>
 
+namespace itch {
+
 ByteBuffer read_frame(const ByteBuffer bytes, std::size_t& offset)
 {
-    constexpr auto length_prefix_size{ itch::detail::length_prefix_size };
+    constexpr auto length_prefix_size{ detail::length_prefix_size };
     if (offset > bytes.size() || bytes.size() - offset < length_prefix_size) {
         throw std::runtime_error{ "Incomplete frame length" };
     }
 
     const auto length_prefix{ bytes.subspan(offset, length_prefix_size) };
-    const auto payload_length{ itch::detail::decode_payload_length(length_prefix) };
+    const auto payload_length{ detail::decode_payload_length(length_prefix) };
     const auto payload_start{ offset + length_prefix_size };
 
     if (payload_length > bytes.size() - payload_start) {
@@ -20,7 +22,7 @@ ByteBuffer read_frame(const ByteBuffer bytes, std::size_t& offset)
     return bytes.subspan(payload_start, payload_length);
 }
 
-namespace itch::detail {
+namespace detail {
 
 bool read_stream_bytes(std::istream& input, const std::span<std::byte> destination)
 {
@@ -143,4 +145,6 @@ void ReadAheadBlocks::fill_blocks()
     }
 }
 
-} // namespace itch::detail
+} // namespace detail
+
+} // namespace itch

@@ -1,6 +1,8 @@
 #include <itch/replay/replay.h>
 
-namespace itch::detail {
+namespace itch {
+
+namespace detail {
 
 [[noreturn]] void throw_unsupported_order_message(const std::byte type)
 {
@@ -9,15 +11,15 @@ namespace itch::detail {
     };
 }
 
-} // namespace itch::detail
+} // namespace detail
 
 namespace {
 
 template <typename Input, typename Apply>
 void replay_frames(Input& input, Apply apply)
 {
-    itch::detail::for_each_frame(input, [&](const ByteBuffer payload) {
-        if (payload.front() == itch::system_event_type) {
+    detail::for_each_frame(input, [&](const ByteBuffer payload) {
+        if (payload.front() == system_event_type) {
             validate_system_event(payload);
         } else {
             apply(payload);
@@ -30,23 +32,23 @@ void replay_frames(Input& input, Apply apply)
 void replay(const ByteBuffer bytes, Orderbook& book)
 {
     replay_frames(bytes, [&](const ByteBuffer payload) {
-        itch::detail::apply_order_message(payload, book);
+        detail::apply_order_message(payload, book);
     });
 }
 
-void replay(std::istream& input, Orderbook& book, const itch::FrameReader reader)
+void replay(std::istream& input, Orderbook& book, const FrameReader reader)
 {
-    const itch::detail::StreamFrameInput frames{ input, reader };
+    const detail::StreamFrameInput frames{ input, reader };
 
     replay_frames(frames, [&](const ByteBuffer payload) {
-        itch::detail::apply_order_message(payload, book);
+        detail::apply_order_message(payload, book);
     });
 }
 
 void replay(const ByteBuffer bytes, SymbolOrderbooks& books)
 {
     replay_frames(bytes, [&](const ByteBuffer payload) {
-        if (payload.front() == itch::stock_directory_type) {
+        if (payload.front() == stock_directory_type) {
             const auto [locate, symbol]{ decode_stock_directory(payload) };
             const auto [entry, inserted]{
                 books.try_emplace(locate, SymbolOrderbook{ std::string{ symbol }, {} })
@@ -65,25 +67,27 @@ void replay(const ByteBuffer bytes, SymbolOrderbooks& books)
             throw std::runtime_error{ "ITCH message has no Stock Directory entry for its stock locate" };
         }
 
-        itch::detail::apply_order_message(payload, entry->second.book);
+        detail::apply_order_message(payload, entry->second.book);
     });
 }
 
-std::vector<itch::OrderEvent> load_symbol_order_events(
+std::vector<OrderEvent> load_symbol_order_events(
     std::istream& input,
     const std::string_view symbol
 )
 {
-    std::vector<itch::OrderEvent> events;
+    std::vector<OrderEvent> events;
 
-    itch::detail::for_each_symbol_order_message(
+    detail::for_each_symbol_order_message(
         input,
         symbol,
         [&](const ByteBuffer payload) {
-            events.push_back(itch::decode_order_event(payload));
+            events.push_back(decode_order_event(payload));
         },
         [](ByteBuffer) {}
     );
 
     return events;
 }
+
+} // namespace itch

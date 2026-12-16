@@ -5,7 +5,9 @@
 
 #include "validate_message.h"
 
-namespace itch::detail {
+namespace itch {
+
+namespace detail {
 
 [[noreturn]] void throw_invalid_message_size(const char* name)
 {
@@ -19,7 +21,7 @@ namespace itch::detail {
     };
 }
 
-} // namespace itch::detail
+} // namespace detail
 
 StockDirectoryEntry decode_stock_directory(const ByteBuffer payload)
 {
@@ -27,7 +29,7 @@ StockDirectoryEntry decode_stock_directory(const ByteBuffer payload)
     constexpr std::size_t stock_offset{ 11 };
     constexpr std::size_t stock_size{ 8 };
 
-    itch::detail::validate_message(payload, itch::stock_directory_type, message_size, "Stock Directory");
+    detail::validate_message(payload, stock_directory_type, message_size, "Stock Directory");
 
     const auto stock{ payload.subspan(stock_offset, stock_size) };
     const std::string_view symbol{ reinterpret_cast<const char*>(stock.data()), stock.size() };
@@ -43,5 +45,7 @@ StockDirectoryEntry decode_stock_directory(const ByteBuffer payload)
 void validate_system_event(const ByteBuffer payload)
 {
     constexpr std::size_t message_size{ 12 };
-    itch::detail::validate_message(payload, itch::system_event_type, message_size, "System Event");
+    detail::validate_message(payload, system_event_type, message_size, "System Event");
 }
+
+} // namespace itch

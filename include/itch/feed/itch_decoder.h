@@ -12,6 +12,8 @@
 #include <itch/feed/byte_buffer.h>
 #include <itch/orderbook/order_event.h>
 
+namespace itch {
+
 using ShareQuantity = std::uint32_t;
 using StockLocate = std::uint16_t;
 using ItchTimestamp = std::chrono::nanoseconds;
@@ -37,8 +39,6 @@ struct StockDirectoryEntry
     std::string_view symbol;
 };
 
-namespace itch {
-
 inline constexpr std::byte add_order_type{ 'A' };
 inline constexpr std::byte execute_order_with_price_type{ 'C' };
 inline constexpr std::byte delete_order_type{ 'D' };
@@ -49,9 +49,7 @@ inline constexpr std::byte system_event_type{ 'S' };
 inline constexpr std::byte replace_order_type{ 'U' };
 inline constexpr std::byte cancel_order_type{ 'X' };
 
-} // namespace itch
-
-namespace itch::detail {
+namespace detail {
 
 template <typename UInt, std::size_t Width = sizeof(UInt)>
 inline UInt read_big_endian(const ByteBuffer payload, const std::size_t offset)
@@ -79,7 +77,7 @@ inline UInt read_big_endian(const ByteBuffer payload, const std::size_t offset)
     }
 }
 
-} // namespace itch::detail
+} // namespace detail
 
 // Symbol replay reads these fields while scanning the feed, before decoding matching orders.
 inline ItchTimestamp decode_timestamp(const ByteBuffer payload)
@@ -91,7 +89,7 @@ inline ItchTimestamp decode_timestamp(const ByteBuffer payload)
         throw std::runtime_error{ "Incomplete ITCH timestamp" };
     }
 
-    const auto nanoseconds{ itch::detail::read_big_endian<std::uint64_t, timestamp_size>(payload, timestamp_offset) };
+    const auto nanoseconds{ detail::read_big_endian<std::uint64_t, timestamp_size>(payload, timestamp_offset) };
 
     return ItchTimestamp{ static_cast<ItchTimestamp::rep>(nanoseconds) };
 }
@@ -103,7 +101,7 @@ inline StockLocate decode_stock_locate(const ByteBuffer payload)
         throw std::runtime_error{ "Incomplete ITCH stock locate" };
     }
 
-    return itch::detail::read_big_endian<StockLocate>(payload, locate_offset);
+    return detail::read_big_endian<StockLocate>(payload, locate_offset);
 }
 
 AddOrder decode_add_order(const ByteBuffer payload);
@@ -121,5 +119,7 @@ OrderReplacement decode_replace_order(const ByteBuffer payload);
 StockDirectoryEntry decode_stock_directory(const ByteBuffer payload);
 
 void validate_system_event(const ByteBuffer payload);
+
+} // namespace itch
 
 #endif // ITCH_REPLAY_ORDERBOOK_ITCH_DECODER_H

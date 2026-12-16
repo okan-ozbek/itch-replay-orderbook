@@ -30,9 +30,9 @@ enum class FrameReader
 
 inline constexpr std::size_t frame_block_size{ 4 * 1024 * 1024 };
 
-} // namespace itch
+ByteBuffer read_frame(const ByteBuffer bytes, std::size_t& offset);
 
-namespace itch::detail {
+namespace detail {
 
 inline constexpr std::size_t length_prefix_size{ 2 };
 
@@ -43,12 +43,6 @@ inline std::size_t decode_payload_length(const ByteBuffer length_prefix)
     const auto low_byte{ std::to_integer<std::size_t>(length_prefix.back()) };
     return high_byte * high_byte_weight + low_byte;
 }
-
-} // namespace itch::detail
-
-ByteBuffer read_frame(const ByteBuffer bytes, std::size_t& offset);
-
-namespace itch::detail {
 
 template <typename Visitor>
 void for_each_frame(const ByteBuffer bytes, Visitor visit)
@@ -264,6 +258,8 @@ void for_each_frame(const StreamFrameInput input, Visitor visit)
     }
 }
 
-} // namespace itch::detail
+} // namespace detail
+
+} // namespace itch
 
 #endif // ITCH_REPLAY_ORDERBOOK_BINARY_READER_H

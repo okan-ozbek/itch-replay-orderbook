@@ -23,7 +23,7 @@ constexpr std::array stream_readers{
     itch::FrameReader::READ_AHEAD
 };
 
-std::istringstream stream_from(const ByteBuffer bytes)
+std::istringstream stream_from(const itch::ByteBuffer bytes)
 {
     return std::istringstream{
         std::string{ reinterpret_cast<const char*>(bytes.data()), bytes.size() },
@@ -42,14 +42,14 @@ TEST_CASE("read_frame reads consecutive payloads", "[BinaryReader]")
 
     std::size_t offset{ 0 };
 
-    const auto first{ read_frame(bytes, offset) };
+    const auto first{ itch::read_frame(bytes, offset) };
 
     REQUIRE(first.size() == 2);
     CHECK(std::to_integer<unsigned int>(first[0]) == 0xAA);
     CHECK(std::to_integer<unsigned int>(first[1]) == 0xBB);
     CHECK(offset == 4);
 
-    const auto second{ read_frame(bytes, offset) };
+    const auto second{ itch::read_frame(bytes, offset) };
 
     REQUIRE(second.size() == 1);
     CHECK(std::to_integer<unsigned int>(second[0]) == 0xCC);
@@ -61,7 +61,7 @@ TEST_CASE("read_frame reads the length in big-endian order", "[BinaryReader]")
     constexpr std::array<std::byte, 2 + 256> bytes{ std::byte{ 0x01 }, std::byte{ 0x00 } };
     std::size_t offset{ 0 };
 
-    const auto payload{ read_frame(bytes, offset) };
+    const auto payload{ itch::read_frame(bytes, offset) };
 
     CHECK(payload.size() == 256);
     CHECK(offset == bytes.size());
@@ -75,7 +75,7 @@ TEST_CASE("read_frame leaves the offset unchanged on truncated input", "[BinaryR
     {
         constexpr std::array bytes{ std::byte{ 0x00 }, std::byte{ 0x00 } };
 
-        REQUIRE_THROWS_AS(read_frame(bytes, offset), std::runtime_error);
+        REQUIRE_THROWS_AS(itch::read_frame(bytes, offset), std::runtime_error);
         CHECK(offset == 1);
     }
 
@@ -85,7 +85,7 @@ TEST_CASE("read_frame leaves the offset unchanged on truncated input", "[BinaryR
             std::byte{ 0x00 }, std::byte{ 0x00 }, std::byte{ 0x02 }, std::byte{ 0xAA }
         };
 
-        REQUIRE_THROWS_AS(read_frame(bytes, offset), std::runtime_error);
+        REQUIRE_THROWS_AS(itch::read_frame(bytes, offset), std::runtime_error);
         CHECK(offset == 1);
     }
 }
@@ -100,7 +100,7 @@ TEST_CASE("inspect counts unknown types and stops at the end marker", "[Inspect]
         std::byte{ 0x00 }, std::byte{ 0x01 }, std::byte{ 0x45 }
     };
 
-    const auto counts{ inspect(bytes) };
+    const auto counts{ itch::inspect(bytes) };
     CHECK(counts[0x41] == 2);
     CHECK(counts[0xFF] == 1);
     CHECK(counts[0x43] == 0);
@@ -110,7 +110,7 @@ TEST_CASE("inspect counts unknown types and stops at the end marker", "[Inspect]
     for (const auto reader : stream_readers) {
         CAPTURE(reader);
         auto input{ stream_from(bytes) };
-        CHECK(inspect(input, reader) == counts);
+        CHECK(itch::inspect(input, reader) == counts);
     }
 }
 
@@ -125,7 +125,7 @@ TEST_CASE("Stream inspection distinguishes clean EOF from incomplete frames", "[
             CAPTURE(reader);
             auto input{ stream_from(bytes) };
             input.exceptions(std::ios::failbit | std::ios::badbit);
-            CHECK(inspect(input, reader)[0x41] == 1);
+            CHECK(itch::inspect(input, reader)[0x41] == 1);
         }
     }
 
@@ -136,7 +136,7 @@ TEST_CASE("Stream inspection distinguishes clean EOF from incomplete frames", "[
         for (const auto reader : stream_readers) {
             CAPTURE(reader);
             auto input{ stream_from(bytes) };
-            CHECK_THROWS_WITH(inspect(input, reader), "Incomplete frame length");
+            CHECK_THROWS_WITH(itch::inspect(input, reader), "Incomplete frame length");
         }
     }
 
@@ -148,7 +148,7 @@ TEST_CASE("Stream inspection distinguishes clean EOF from incomplete frames", "[
         for (const auto reader : stream_readers) {
             CAPTURE(reader);
             auto input{ stream_from(bytes) };
-            CHECK_THROWS_WITH(inspect(input, reader), "Incomplete frame payload");
+            CHECK_THROWS_WITH(itch::inspect(input, reader), "Incomplete frame payload");
         }
     }
 }
@@ -175,7 +175,7 @@ TEST_CASE("Buffered readers preserve messages across block boundaries", "[Binary
             auto input{ stream_from(bytes) };
             std::vector<std::vector<std::byte>> payloads;
 
-            const auto collect = [&](const ByteBuffer payload) {
+            const auto collect = [&](const itch::ByteBuffer payload) {
                 payloads.emplace_back(payload.begin(), payload.end());
             };
 
@@ -201,9 +201,9 @@ TEST_CASE("The block reader accepts the maximum frame across many reads", "[Bina
 
     auto input{ stream_from(bytes) };
     std::size_t count{};
-    itch::detail::for_each_block_frame(input, [&](const ByteBuffer payload) {
+    itch::detail::for_each_block_frame(input, [&](const itch::ByteBuffer payload) {
         ++count;
-        CHECK(std::ranges::equal(payload, ByteBuffer{ bytes }.subspan(2)));
+        CHECK(std::ranges::equal(payload, itch::ByteBuffer{ bytes }.subspan(2)));
     }, block_size);
 
     CHECK(count == 1);
@@ -219,6 +219,6 @@ TEST_CASE("Read-ahead stops when the frame visitor throws", "[BinaryReader]")
     };
     auto input{ stream_from(bytes) };
 
-    const auto fail = [](ByteBuffer) { throw std::runtime_error{ "Visitor stopped" }; };
+    const auto fail = [](itch::ByteBuffer) { throw std::runtime_error{ "Visitor stopped" }; };
     CHECK_THROWS_WITH(itch::detail::for_each_read_ahead_frame(input, fail, 3), "Visitor stopped");
 }

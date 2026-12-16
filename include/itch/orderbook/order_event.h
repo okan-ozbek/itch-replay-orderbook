@@ -7,6 +7,8 @@
 
 #include <itch/orderbook/order.h>
 
+namespace itch {
+
 struct OrderQuantityChange
 {
     OrderReference reference;
@@ -20,8 +22,6 @@ struct OrderReplacement
     Quantity shares;
     Price price;
 };
-
-namespace itch {
 
 struct OrderExecuted
 {

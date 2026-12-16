@@ -13,7 +13,9 @@
 #include <itch/orderbook/orderbook.h>
 #include <itch/orderbook/detail/price_ladder_levels.h>
 
-namespace itch::detail {
+namespace itch {
+
+namespace detail {
 
 template <
     template <typename> typename Allocator = std::allocator,
@@ -310,11 +312,13 @@ private:
     }
 };
 
-} // namespace itch::detail
+} // namespace detail
 
-using IndexedLadderOrderbook = itch::detail::IndexedLadderBook<>;
-using DenseIndexedLadderOrderbook = itch::detail::IndexedLadderBook<
-    std::allocator, itch::detail::DenseOrderIndex<std::allocator>
+using IndexedLadderOrderbook = detail::IndexedLadderBook<>;
+using DenseIndexedLadderOrderbook = detail::IndexedLadderBook<
+    std::allocator, detail::DenseOrderIndex<std::allocator>
 >;
+
+} // namespace itch
 
 #endif // ITCH_REPLAY_ORDERBOOK_INDEXED_ORDERBOOK_H

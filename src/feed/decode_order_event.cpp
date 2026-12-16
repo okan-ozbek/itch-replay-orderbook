@@ -6,6 +6,8 @@
 
 #include "validate_message.h"
 
+namespace itch {
+
 namespace {
 
 constexpr std::size_t order_reference_offset{ 11 };
@@ -30,8 +32,8 @@ OrderQuantityChange decode_quantity_change(const ByteBuffer payload)
     constexpr std::size_t shares_offset{ 19 };
 
     return {
-        .reference = itch::detail::read_big_endian<OrderReference>(payload, order_reference_offset),
-        .shares = itch::detail::read_big_endian<ShareQuantity>(payload, shares_offset),
+        .reference = detail::read_big_endian<OrderReference>(payload, order_reference_offset),
+        .shares = detail::read_big_endian<ShareQuantity>(payload, shares_offset),
     };
 }
 
@@ -45,18 +47,18 @@ AddOrder decode_add_order(const ByteBuffer payload)
     constexpr std::size_t shares_offset{ 20 };
     constexpr std::size_t price_offset{ 32 };
 
-    if (!payload.empty() && payload.front() == itch::attributed_add_order_type) {
-        itch::detail::validate_message(
-            payload, itch::attributed_add_order_type, attributed_add_order_size, "Attributed Add Order"
+    if (!payload.empty() && payload.front() == attributed_add_order_type) {
+        detail::validate_message(
+            payload, attributed_add_order_type, attributed_add_order_size, "Attributed Add Order"
         );
     } else {
-        itch::detail::validate_message(payload, itch::add_order_type, add_order_size, "Add Order");
+        detail::validate_message(payload, add_order_type, add_order_size, "Add Order");
     }
 
     return {
-        .reference = itch::detail::read_big_endian<OrderReference>(payload, order_reference_offset),
-        .shares = itch::detail::read_big_endian<ShareQuantity>(payload, shares_offset),
-        .price = itch::detail::read_big_endian<Price>(payload, price_offset),
+        .reference = detail::read_big_endian<OrderReference>(payload, order_reference_offset),
+        .shares = detail::read_big_endian<ShareQuantity>(payload, shares_offset),
+        .price = detail::read_big_endian<Price>(payload, price_offset),
         .side = decode_side(payload[side_offset]),
     };
 }
@@ -65,7 +67,7 @@ OrderQuantityChange decode_execute_order(const ByteBuffer payload)
 {
     constexpr std::size_t message_size{ 31 };
 
-    itch::detail::validate_message(payload, itch::execute_order_type, message_size, "Execute Order");
+    detail::validate_message(payload, execute_order_type, message_size, "Execute Order");
 
     return decode_quantity_change(payload);
 }
@@ -75,8 +77,8 @@ PricedExecution decode_execute_order_with_price(const ByteBuffer payload)
     constexpr std::size_t message_size{ 36 };
     constexpr std::size_t price_offset{ 32 };
 
-    itch::detail::validate_message(
-        payload, itch::execute_order_with_price_type, message_size, "Order Executed With Price"
+    detail::validate_message(
+        payload, execute_order_with_price_type, message_size, "Order Executed With Price"
     );
 
     const auto [reference, shares]{ decode_quantity_change(payload) };
@@ -84,7 +86,7 @@ PricedExecution decode_execute_order_with_price(const ByteBuffer payload)
     return {
         .reference = reference,
         .shares = shares,
-        .execution_price = itch::detail::read_big_endian<Price>(payload, price_offset),
+        .execution_price = detail::read_big_endian<Price>(payload, price_offset),
     };
 }
 
@@ -92,7 +94,7 @@ OrderQuantityChange decode_cancel_order(const ByteBuffer payload)
 {
     constexpr std::size_t message_size{ 23 };
 
-    itch::detail::validate_message(payload, itch::cancel_order_type, message_size, "Cancel Order");
+    detail::validate_message(payload, cancel_order_type, message_size, "Cancel Order");
 
     return decode_quantity_change(payload);
 }
@@ -101,9 +103,9 @@ OrderReference decode_delete_order_reference(const ByteBuffer payload)
 {
     constexpr std::size_t message_size{ 19 };
 
-    itch::detail::validate_message(payload, itch::delete_order_type, message_size, "Delete Order");
+    detail::validate_message(payload, delete_order_type, message_size, "Delete Order");
 
-    return itch::detail::read_big_endian<OrderReference>(payload, order_reference_offset);
+    return detail::read_big_endian<OrderReference>(payload, order_reference_offset);
 }
 
 OrderReplacement decode_replace_order(const ByteBuffer payload)
@@ -113,17 +115,15 @@ OrderReplacement decode_replace_order(const ByteBuffer payload)
     constexpr std::size_t shares_offset{ 27 };
     constexpr std::size_t price_offset{ 31 };
 
-    itch::detail::validate_message(payload, itch::replace_order_type, message_size, "Order Replace");
+    detail::validate_message(payload, replace_order_type, message_size, "Order Replace");
 
     return {
-        .old_reference = itch::detail::read_big_endian<OrderReference>(payload, order_reference_offset),
-        .new_reference = itch::detail::read_big_endian<OrderReference>(payload, new_reference_offset),
-        .shares = itch::detail::read_big_endian<ShareQuantity>(payload, shares_offset),
-        .price = itch::detail::read_big_endian<Price>(payload, price_offset),
+        .old_reference = detail::read_big_endian<OrderReference>(payload, order_reference_offset),
+        .new_reference = detail::read_big_endian<OrderReference>(payload, new_reference_offset),
+        .shares = detail::read_big_endian<ShareQuantity>(payload, shares_offset),
+        .price = detail::read_big_endian<Price>(payload, price_offset),
     };
 }
-
-namespace itch {
 
 OrderEvent decode_order_event(const ByteBuffer payload)
 {
