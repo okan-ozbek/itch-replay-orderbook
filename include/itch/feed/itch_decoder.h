@@ -14,14 +14,13 @@
 
 namespace itch {
 
-using ShareQuantity = std::uint32_t;
 using StockLocate = std::uint16_t;
 using ItchTimestamp = std::chrono::nanoseconds;
 
 struct AddOrder
 {
     OrderReference reference;
-    ShareQuantity shares;
+    Quantity shares;
     Price price;
     Side side;
 };
@@ -29,7 +28,7 @@ struct AddOrder
 struct PricedExecution
 {
     OrderReference reference;
-    ShareQuantity shares;
+    Quantity shares;
     Price execution_price;
 };
 

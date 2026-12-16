@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <bitset>
+#include <concepts>
 #include <cstddef>
 #include <format>
 #include <istream>
@@ -48,9 +49,15 @@ struct BookReplayResult
 
 using SymbolReplayResult = BookReplayResult<Orderbook>;
 
+template <typename Book>
+concept StreamingReplayBook = OrderEventBook<Book> && std::default_initializable<Book> && std::move_constructible<Book>
+    && requires (Book& book) {
+        { book.best(Side::BID) } -> std::convertible_to<BestQuote>;
+    };
+
 namespace detail {
 
-template <typename Book>
+template <OrderEventBook Book>
 void apply_order_message(const ByteBuffer payload, Book& book)
 {
     apply_order_event(decode_order_event(payload), book);
@@ -206,7 +213,7 @@ void replay(std::istream& input, Orderbook& book, const FrameReader reader = Fra
 
 void replay(const ByteBuffer bytes, SymbolOrderbooks& books);
 
-template <typename Book = Orderbook>
+template <StreamingReplayBook Book = Orderbook>
 BookReplayResult<Book> replay_symbol(
     std::istream& input,
     const std::string_view symbol,
@@ -232,7 +239,7 @@ BookReplayResult<Book> replay_symbol(
     return { std::move(book), std::move(checkpoints) };
 }
 
-template <typename Book = Orderbook>
+template <StreamingReplayBook Book = Orderbook>
 Book replay_symbol(std::istream& input, const std::string_view symbol)
 {
     return replay_symbol<Book>(input, symbol, {}).book;

@@ -5,6 +5,7 @@
 #include <charconv>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -179,8 +180,9 @@ void print_quote(const std::string_view label, const itch::BestQuote& quote, con
         return;
     }
 
-    const auto [price, quantity]{ *quote };
-    constexpr itch::Price price_scale{ 10000 };
+    const auto price{ quote->price.units };
+    const auto quantity{ quote->quantity };
+    constexpr std::uint32_t price_scale{ 10000 };
     const auto price_text{ decimal_prices
         ? std::format("${}.{:04}", price / price_scale, price % price_scale)
         : std::to_string(price) };

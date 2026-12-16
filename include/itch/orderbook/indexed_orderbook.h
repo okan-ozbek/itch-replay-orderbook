@@ -25,7 +25,7 @@ class IndexedLadderBook
 {
     struct Level
     {
-        std::uint64_t quantity{};
+        LevelQuantity quantity{};
         OrderSlot first{ no_order_slot };
         OrderSlot last{ no_order_slot };
     };
@@ -132,7 +132,7 @@ public:
     {
         if (const auto* levels{ levels_for(side) }) {
             if (const auto* level{ levels->best_level(side) }) {
-                return std::pair{ level->first, static_cast<Quantity>(level->second.quantity) };
+                return Quote{ level->first, level->second.quantity };
             }
         }
 
@@ -209,7 +209,7 @@ private:
             }
 
             level.last = slot;
-            level.quantity += order.quantity;
+            level.quantity += order.quantity.shares;
         }
         catch (...) {
             release_slot(slot);
@@ -265,10 +265,10 @@ private:
             throw std::runtime_error{ "Fill quantity exceeds order quantity" };
         }
 
-        resting.quantity -= quantity;
-        level.quantity -= quantity;
+        resting.quantity.shares -= quantity.shares;
+        level.quantity -= quantity.shares;
 
-        if (resting.quantity == 0) {
+        if (resting.quantity == Quantity{}) {
             unlink(level, resting);
 
             if (level.first == no_order_slot) {

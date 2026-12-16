@@ -224,9 +224,9 @@ TEST_CASE("Add Order decoder reads the fields needed by the order book", "[ItchD
     const auto [reference, shares, price, side]{ itch::decode_add_order(payload) };
 
     CHECK(reference == itch::OrderReference{ 0x0000000100000065 });
-    CHECK(shares == 100);
+    CHECK(shares == itch::Quantity{ 100 });
     CHECK(side == itch::Side::BID);
-    CHECK(price == 999900);
+    CHECK(price == itch::Price{ 999900 });
 
     constexpr std::size_t side_offset{ 19 };
     payload[side_offset] = std::byte{ 'S' };
@@ -240,7 +240,7 @@ TEST_CASE("Order Executed decoder reads the order reference and executed shares"
     const auto [reference, shares]{ itch::decode_execute_order(payload) };
 
     CHECK(reference == itch::OrderReference{ 0x0000000100000065 });
-    CHECK(shares == 30);
+    CHECK(shares == itch::Quantity{ 30 });
 }
 
 TEST_CASE("A framed Add Order followed by Order Executed reduces the best bid", "[Replay]")
@@ -253,8 +253,8 @@ TEST_CASE("A framed Add Order followed by Order Executed reduces the best bid", 
     const auto bid{ book.best(itch::Side::BID) };
 
     REQUIRE(bid.has_value());
-    CHECK(bid->first == 999900);
-    CHECK(bid->second == 70);
+    CHECK(bid->price == itch::Price{ 999900 });
+    CHECK(bid->quantity == 70);
     CHECK_FALSE(book.best(itch::Side::ASK).has_value());
 }
 
@@ -284,8 +284,8 @@ TEST_CASE("A framed Order Cancel reduces the best bid after an execution", "[Rep
     const auto bid{ book.best(itch::Side::BID) };
 
     REQUIRE(bid.has_value());
-    CHECK(bid->first == 999900);
-    CHECK(bid->second == 50);
+    CHECK(bid->price == itch::Price{ 999900 });
+    CHECK(bid->quantity == 50);
     CHECK_FALSE(book.best(itch::Side::ASK).has_value());
 }
 
@@ -331,9 +331,9 @@ TEST_CASE("A framed Order Delete exposes the next best bid", "[Replay]")
     const auto bid{ book.best(itch::Side::BID) };
 
     REQUIRE(bid.has_value());
-    CHECK(bid->first == 999800);
-    CHECK(bid->second == 40);
-    CHECK(book.find(999900).empty());
+    CHECK(bid->price == itch::Price{ 999800 });
+    CHECK(bid->quantity == 40);
+    CHECK(book.find(itch::Price{ 999900 }).empty());
 }
 
 TEST_CASE("Order Replace decoder reads both references, shares, and price", "[ItchDecoder]")
@@ -345,8 +345,8 @@ TEST_CASE("Order Replace decoder reads both references, shares, and price", "[It
         const auto [old_reference, new_reference, shares, price]{ itch::decode_replace_order(payload) };
         CHECK(old_reference == itch::OrderReference{ 0x0000000100000065 });
         CHECK(new_reference == itch::OrderReference{ 0x0000000200000066 });
-        CHECK(shares == 40);
-        CHECK(price == 1000000);
+        CHECK(shares == itch::Quantity{ 40 });
+        CHECK(price == itch::Price{ 1000000 });
     }
 
     SECTION("Truncated payload")
@@ -400,9 +400,9 @@ TEST_CASE("Replay applies a fill to the replacement order reference", "[Replay]"
     const auto bid{ book.best(itch::Side::BID) };
 
     REQUIRE(bid.has_value());
-    CHECK(bid->first == 1000000);
-    CHECK(bid->second == 30);
-    CHECK(book.find(999900).empty());
+    CHECK(bid->price == itch::Price{ 1000000 });
+    CHECK(bid->quantity == 30);
+    CHECK(book.find(itch::Price{ 999900 }).empty());
     CHECK_FALSE(book.best(itch::Side::ASK).has_value());
 }
 
@@ -413,8 +413,8 @@ TEST_CASE("Replay applies a priced execution at the resting price", "[Replay]")
 
     const auto [reference, shares, execution_price]{ itch::decode_execute_order_with_price(priced_execution) };
     CHECK(reference == itch::OrderReference{ 0x0000000100000065 });
-    CHECK(shares == 30);
-    CHECK(execution_price == 1000000);
+    CHECK(shares == itch::Quantity{ 30 });
+    CHECK(execution_price == itch::Price{ 1000000 });
 
     std::vector<std::byte> frames;
     append_frame(frames, add_order);
@@ -425,9 +425,9 @@ TEST_CASE("Replay applies a priced execution at the resting price", "[Replay]")
 
     const auto bid{ book.best(itch::Side::BID) };
     REQUIRE(bid.has_value());
-    CHECK(bid->first == 999900);
-    CHECK(bid->second == 70);
-    CHECK(book.find(1000000).empty());
+    CHECK(bid->price == itch::Price{ 999900 });
+    CHECK(bid->quantity == 70);
+    CHECK(book.find(itch::Price{ 1000000 }).empty());
 }
 
 TEST_CASE("Replay routes attributed adds and executions to their stock locate", "[Replay]")
@@ -477,10 +477,10 @@ TEST_CASE("Replay routes attributed adds and executions to their stock locate", 
 
     REQUIRE(alpha_bid.has_value());
     REQUIRE(beta_ask.has_value());
-    CHECK(alpha_bid->first == 999900);
-    CHECK(alpha_bid->second == 70);
-    CHECK(beta_ask->first == 999900);
-    CHECK(beta_ask->second == 100);
+    CHECK(alpha_bid->price == itch::Price{ 999900 });
+    CHECK(alpha_bid->quantity == 70);
+    CHECK(beta_ask->price == itch::Price{ 999900 });
+    CHECK(beta_ask->quantity == 100);
     CHECK_FALSE(alpha_book.best(itch::Side::ASK).has_value());
     CHECK_FALSE(beta_book.best(itch::Side::BID).has_value());
 }
@@ -538,8 +538,8 @@ TEST_CASE("Streaming replay applies only the selected symbol's displayed order u
     const auto bid{ book.best(itch::Side::BID) };
     
     REQUIRE(bid.has_value());
-    CHECK(bid->first == 999900);
-    CHECK(bid->second == 70);
+    CHECK(bid->price == itch::Price{ 999900 });
+    CHECK(bid->quantity == 70);
     CHECK_FALSE(book.best(itch::Side::ASK).has_value());
 
     auto workload_input{ frame_stream(frames) };
@@ -649,13 +649,13 @@ TEST_CASE("Streaming checkpoints include all updates at the requested time", "[R
         CHECK_FALSE(checkpoints[0].bid.has_value());
         CHECK_FALSE(checkpoints[0].ask.has_value());
         CHECK(checkpoints[1].time == 10h - 1ns);
-        CHECK((checkpoints[1].bid == itch::BestQuote{ { 999900, 100 } }));
+        CHECK((checkpoints[1].bid == itch::Quote{ itch::Price{ 999900 }, 100 }));
         CHECK_FALSE(checkpoints[1].ask.has_value());
         CHECK(checkpoints[2].time == 10h);
-        CHECK((checkpoints[2].bid == itch::BestQuote{ { 999900, 70 } }));
-        CHECK((checkpoints[2].ask == itch::BestQuote{ { 1000000, 100 } }));
+        CHECK((checkpoints[2].bid == itch::Quote{ itch::Price{ 999900 }, 70 }));
+        CHECK((checkpoints[2].ask == itch::Quote{ itch::Price{ 1000000 }, 100 }));
         CHECK(checkpoints[3].time == 11h);
-        CHECK((checkpoints[3].bid == itch::BestQuote{ { 999900, 40 } }));
+        CHECK((checkpoints[3].bid == itch::Quote{ itch::Price{ 999900 }, 40 }));
         CHECK(checkpoints[4].time == 12h);
         CHECK(checkpoints[4].bid == book.best(itch::Side::BID));
         CHECK(checkpoints[4].ask == book.best(itch::Side::ASK));

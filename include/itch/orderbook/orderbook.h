@@ -22,7 +22,15 @@
 
 namespace itch {
 
-using BestQuote = std::optional<std::pair<Price, Quantity>>;
+struct Quote
+{
+    Price price;
+    LevelQuantity quantity{};
+
+    constexpr auto operator<=>(const Quote&) const = default;
+};
+
+using BestQuote = std::optional<Quote>;
 
 using Orders = std::vector<Order>;
 
@@ -157,11 +165,11 @@ private:
         }
 
         const auto& [price, orders]{ *level };
-        std::size_t total{};
+        LevelQuantity total{};
         for (const auto& order : orders) {
-            total += order.quantity;
+            total += order.quantity.shares;
         }
-        return std::pair{ price, static_cast<Quantity>(total) };
+        return Quote{ price, total };
     }
 
     void add_at_level(PriceLevels& levels, const Order& order)

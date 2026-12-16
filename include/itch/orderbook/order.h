@@ -20,13 +20,13 @@ struct Order
             throw std::runtime_error{ "Fill quantity exceeds order quantity" };
         }
 
-        quantity -= fill_quantity;
+        quantity.shares -= fill_quantity.shares;
     }
 
     [[nodiscard]]
     bool is_filled() const
     {
-        return quantity == 0;
+        return quantity == Quantity{};
     }
 };
 

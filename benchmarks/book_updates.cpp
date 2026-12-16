@@ -167,9 +167,9 @@ int main(int argc, char* argv[])
         benchmark::AddCustomContext("symbol", argv[2]);
         benchmark::AddCustomContext("order_updates", std::to_string(events.size()));
         benchmark::AddCustomContext("dense_references", std::to_string(dense_reference_count));
-        benchmark::AddCustomContext("ladder_min_price", std::to_string(itch::detail::ladder_min_price));
-        benchmark::AddCustomContext("ladder_max_price", std::to_string(itch::detail::ladder_max_price));
-        benchmark::AddCustomContext("ladder_tick_size", std::to_string(itch::detail::ladder_tick_size));
+        benchmark::AddCustomContext("ladder_min_price", std::to_string(itch::detail::ladder_min_price.units));
+        benchmark::AddCustomContext("ladder_max_price", std::to_string(itch::detail::ladder_max_price.units));
+        benchmark::AddCustomContext("ladder_tick_size", std::to_string(itch::detail::ladder_tick_size.units));
 
         register_book_benchmark<itch::Orderbook, itch::detail::MapBook<CountingAllocator>>(
             "book_updates/map",

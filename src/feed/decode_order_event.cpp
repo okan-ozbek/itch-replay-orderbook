@@ -1,5 +1,6 @@
 #include <itch/feed/decode_order_event.h>
 
+#include <cstdint>
 #include <stdexcept>
 
 #include <itch/feed/itch_decoder.h>
@@ -33,7 +34,7 @@ OrderQuantityChange decode_quantity_change(const ByteBuffer payload)
 
     return {
         .reference = detail::read_big_endian<OrderReference>(payload, order_reference_offset),
-        .shares = detail::read_big_endian<ShareQuantity>(payload, shares_offset),
+        .shares = Quantity{ detail::read_big_endian<std::uint32_t>(payload, shares_offset) },
     };
 }
 
@@ -57,8 +58,8 @@ AddOrder decode_add_order(const ByteBuffer payload)
 
     return {
         .reference = detail::read_big_endian<OrderReference>(payload, order_reference_offset),
-        .shares = detail::read_big_endian<ShareQuantity>(payload, shares_offset),
-        .price = detail::read_big_endian<Price>(payload, price_offset),
+        .shares = Quantity{ detail::read_big_endian<std::uint32_t>(payload, shares_offset) },
+        .price = Price{ detail::read_big_endian<std::uint32_t>(payload, price_offset) },
         .side = decode_side(payload[side_offset]),
     };
 }
@@ -86,7 +87,7 @@ PricedExecution decode_execute_order_with_price(const ByteBuffer payload)
     return {
         .reference = reference,
         .shares = shares,
-        .execution_price = detail::read_big_endian<Price>(payload, price_offset),
+        .execution_price = Price{ detail::read_big_endian<std::uint32_t>(payload, price_offset) },
     };
 }
 
@@ -120,8 +121,8 @@ OrderReplacement decode_replace_order(const ByteBuffer payload)
     return {
         .old_reference = detail::read_big_endian<OrderReference>(payload, order_reference_offset),
         .new_reference = detail::read_big_endian<OrderReference>(payload, new_reference_offset),
-        .shares = detail::read_big_endian<ShareQuantity>(payload, shares_offset),
-        .price = detail::read_big_endian<Price>(payload, price_offset),
+        .shares = Quantity{ detail::read_big_endian<std::uint32_t>(payload, shares_offset) },
+        .price = Price{ detail::read_big_endian<std::uint32_t>(payload, price_offset) },
     };
 }
 

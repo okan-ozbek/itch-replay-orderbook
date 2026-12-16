@@ -1,6 +1,7 @@
 #ifndef ITCH_REPLAY_ORDERBOOK_ORDER_EVENT_H
 #define ITCH_REPLAY_ORDERBOOK_ORDER_EVENT_H
 
+#include <concepts>
 #include <cstddef>
 #include <span>
 #include <variant>
@@ -39,6 +40,21 @@ struct OrderDeleted
 };
 
 using OrderEvent = std::variant<Order, OrderExecuted, OrderCanceled, OrderDeleted, OrderReplacement>;
+
+template <typename Book>
+concept OrderEventBook = requires (
+    Book& book,
+    const Order& order,
+    const OrderReference reference,
+    const Quantity quantity,
+    const Price price
+) {
+    { book.add(order) } -> std::same_as<void>;
+    { book.execute(reference, quantity) } -> std::same_as<void>;
+    { book.cancel(reference, quantity) } -> std::same_as<void>;
+    { book.remove(reference) } -> std::same_as<void>;
+    { book.replace(reference, reference, quantity, price) } -> std::same_as<void>;
+};
 
 namespace detail {
 
@@ -80,7 +96,7 @@ struct ApplyOrderEvent
 
 } // namespace detail
 
-template <typename Book>
+template <OrderEventBook Book>
 void apply_order_event(const OrderEvent& event, Book& book)
 {
     std::visit(detail::ApplyOrderEvent{ book }, event);
