@@ -53,17 +53,7 @@ void apply_order_message(const ByteBuffer payload, Book& book)
     apply_order_event(decode_order_event(payload), book);
 }
 
-template <typename Input, typename Apply>
-void replay_frames(Input& input, Apply apply)
-{
-    for_each_frame(input, [&](const ByteBuffer payload) {
-        if (payload.front() == itch::system_event_type) {
-            validate_system_event(payload);
-        } else {
-            apply(payload);
-        }
-    });
-}
+[[noreturn]] void throw_unsupported_order_message(std::byte type);
 
 inline bool is_displayed_order_message(const std::byte type)
 {
@@ -92,9 +82,7 @@ inline bool is_displayed_order_message(const std::byte type)
     case std::byte{ 'h' }: // Operational Halt
         return false;
     default:
-        throw std::runtime_error{
-            std::format("Unsupported ITCH message type in replay (0x{:02X})", std::to_integer<unsigned int>(type))
-        };
+        throw_unsupported_order_message(type);
     }
 }
 
@@ -209,47 +197,11 @@ void for_each_symbol_order_message_with_checkpoints(
 
 } // namespace itch::detail
 
-inline void replay(const ByteBuffer bytes, Orderbook& book)
-{
-    itch::detail::replay_frames(bytes, [&](const ByteBuffer payload) {
-        itch::detail::apply_order_message(payload, book);
-    });
-}
+void replay(const ByteBuffer bytes, Orderbook& book);
 
-inline void replay(std::istream& input, Orderbook& book, const itch::FrameReader reader = itch::FrameReader::PER_FRAME)
-{
-    const itch::detail::StreamFrameInput frames{ input, reader };
+void replay(std::istream& input, Orderbook& book, const itch::FrameReader reader = itch::FrameReader::PER_FRAME);
 
-    itch::detail::replay_frames(frames, [&](const ByteBuffer payload) {
-        itch::detail::apply_order_message(payload, book);
-    });
-}
-
-inline void replay(const ByteBuffer bytes, SymbolOrderbooks& books)
-{
-    itch::detail::replay_frames(bytes, [&](const ByteBuffer payload) {
-        if (payload.front() == itch::stock_directory_type) {
-            const auto [locate, symbol]{ decode_stock_directory(payload) };
-            const auto [entry, inserted]{
-                books.try_emplace(locate, SymbolOrderbook{ std::string{ symbol }, {} })
-            };
-
-            if (!inserted && entry->second.symbol != symbol) {
-                throw std::runtime_error{ "Conflicting ITCH Stock Directory entry" };
-            }
-
-            return;
-        }
-
-        const auto entry{ books.find(decode_stock_locate(payload)) };
-
-        if (entry == books.end()) {
-            throw std::runtime_error{ "ITCH message has no Stock Directory entry for its stock locate" };
-        }
-
-        itch::detail::apply_order_message(payload, entry->second.book);
-    });
-}
+void replay(const ByteBuffer bytes, SymbolOrderbooks& books);
 
 template <typename Book = Orderbook>
 BookReplayResult<Book> replay_symbol(
@@ -284,6 +236,7 @@ Book replay_symbol(std::istream& input, const std::string_view symbol)
 }
 
 // Buffers the selected updates and remaps order references before building the book.
+// Keeping this entry point inline preserves the dense scan's throughput in Release builds.
 inline BookReplayResult<DenseIndexedLadderOrderbook> replay_dense_symbol(
     std::istream& input,
     const std::string_view symbol,
@@ -324,23 +277,9 @@ inline BookReplayResult<DenseIndexedLadderOrderbook> replay_dense_symbol(
     return { std::move(book), std::move(checkpoints) };
 }
 
-inline std::vector<itch::OrderEvent> load_symbol_order_events(
+std::vector<itch::OrderEvent> load_symbol_order_events(
     std::istream& input,
     const std::string_view symbol
-)
-{
-    std::vector<itch::OrderEvent> events;
-
-    itch::detail::for_each_symbol_order_message(
-        input,
-        symbol,
-        [&](const ByteBuffer payload) {
-            events.push_back(itch::decode_order_event(payload));
-        },
-        [](ByteBuffer) {}
-    );
-
-    return events;
-}
+);
 
 #endif // ITCH_REPLAY_ORDERBOOK_REPLAY_H

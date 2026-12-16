@@ -3,8 +3,6 @@
 
 #include <cstddef>
 #include <span>
-#include <stdexcept>
-#include <unordered_map>
 #include <variant>
 
 #include "itch_decoder.h"
@@ -29,41 +27,7 @@ struct OrderDeleted
 
 using OrderEvent = std::variant<Order, OrderExecuted, OrderCanceled, OrderDeleted, OrderReplacement>;
 
-inline OrderEvent decode_order_event(const ByteBuffer payload)
-{
-    if (payload.empty()) {
-        throw std::runtime_error{ "Empty ITCH order message" };
-    }
-
-    switch (payload.front()) {
-    case add_order_type:
-    case attributed_add_order_type: {
-        const auto [reference, shares, price, side]{ decode_add_order(payload) };
-
-        return Order{
-            .id = reference,
-            .quantity = shares,
-            .price = price,
-            .side = side
-        };
-    }
-    case execute_order_type:
-        return OrderExecuted{ decode_execute_order(payload) };
-    case execute_order_with_price_type: {
-        const auto execution{ decode_execute_order_with_price(payload) };
-
-        return OrderExecuted{ { execution.reference, execution.shares } };
-    }
-    case cancel_order_type:
-        return OrderCanceled{ decode_cancel_order(payload) };
-    case delete_order_type:
-        return OrderDeleted{ decode_delete_order_reference(payload) };
-    case replace_order_type:
-        return decode_replace_order(payload);
-    default:
-        throw std::runtime_error{ "Unsupported ITCH message type in replay" };
-    }
-}
+OrderEvent decode_order_event(const ByteBuffer payload);
 
 namespace detail {
 
@@ -112,39 +76,7 @@ void apply_order_event(const OrderEvent& event, Book& book)
 }
 
 // Assign one dense reference to each original reference across the complete workload.
-inline std::size_t remap_order_references(const std::span<OrderEvent> events)
-{
-    std::unordered_map<OrderReference, OrderReference> references;
-    const auto remap = [&](OrderReference& reference) {
-        reference = references.try_emplace(reference, references.size()).first->second;
-    };
-
-    for (auto& event : events) {
-        std::visit([&](auto& order_event) {
-            if constexpr (
-                requires { order_event.id; }
-            ) {
-                remap(order_event.id);
-            }
-            else if constexpr (
-                requires { order_event.change.reference; }
-            ) {
-                remap(order_event.change.reference);
-            }
-            else if constexpr (
-                requires { order_event.reference; }
-            ) {
-                remap(order_event.reference);
-            }
-            else {
-                remap(order_event.old_reference);
-                remap(order_event.new_reference);
-            }
-        }, event);
-    }
-
-    return references.size();
-}
+std::size_t remap_order_references(const std::span<OrderEvent> events);
 
 } // namespace itch
 

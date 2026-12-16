@@ -4,10 +4,19 @@ PROJECT(itch_replay_orderbook LANGUAGES CXX)
 
 FIND_PACKAGE(Threads REQUIRED)
 
+SET(ITCH_REPLAY_SOURCES
+    src/feed/binary_reader.cpp
+    src/feed/itch_decoder.cpp
+    src/order_event.cpp
+    src/replay/inspect.cpp
+    src/replay/replay.cpp
+)
+
 ADD_EXECUTABLE(
     itch_replay
     app/main.cpp
     include/orderbook.h
+    ${ITCH_REPLAY_SOURCES}
 )
 
 TARGET_COMPILE_FEATURES(itch_replay PRIVATE cxx_std_23)
@@ -26,6 +35,7 @@ ADD_EXECUTABLE(
     tests/test_orderbook.cpp
     tests/test_binary_reader.cpp
     tests/test_itch_decoder.cpp
+    ${ITCH_REPLAY_SOURCES}
 )
 TARGET_COMPILE_FEATURES(itch_replay_tests PRIVATE cxx_std_23)
 TARGET_LINK_LIBRARIES(itch_replay_tests PRIVATE Catch2::Catch2WithMain Threads::Threads)
@@ -58,6 +68,7 @@ IF(ITCH_BUILD_BENCHMARKS)
     ADD_EXECUTABLE(
         itch_replay_bench
         benchmarks/book_updates.cpp
+        ${ITCH_REPLAY_SOURCES}
     )
 
     TARGET_COMPILE_FEATURES(itch_replay_bench PRIVATE cxx_std_23)
@@ -66,6 +77,7 @@ IF(ITCH_BUILD_BENCHMARKS)
     ADD_EXECUTABLE(
         itch_replay_latency
         benchmarks/book_latency.cpp
+        ${ITCH_REPLAY_SOURCES}
     )
 
     TARGET_COMPILE_FEATURES(itch_replay_latency PRIVATE cxx_std_23)

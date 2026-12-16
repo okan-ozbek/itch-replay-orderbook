@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
-#include <string>
 #include <string_view>
 
 #include "byte_buffer.h"
@@ -66,26 +65,6 @@ inline constexpr std::byte cancel_order_type{ 'X' };
 
 namespace itch::detail {
 
-inline constexpr std::size_t order_reference_offset{ 11 };
-
-inline void validate_message(
-    const ByteBuffer payload,
-    const std::byte type,
-    const std::size_t size,
-    const char* name
-)
-{
-    if (payload.size() != size) {
-        throw std::runtime_error{ std::string{ "Invalid ITCH " } + name + " payload size" };
-    }
-
-    if (payload.front() != type) {
-        throw std::runtime_error{
-            std::string{ "Expected an ITCH " } + name + " (" + std::to_integer<char>(type) + ") message"
-        };
-    }
-}
-
 template <typename UInt, std::size_t Width = sizeof(UInt)>
 inline UInt read_big_endian(const ByteBuffer payload, const std::size_t offset)
 {
@@ -99,33 +78,9 @@ inline UInt read_big_endian(const ByteBuffer payload, const std::size_t offset)
     return value;
 }
 
-inline Side decode_side(const std::byte indicator)
-{
-    constexpr std::byte buy_indicator{ 0x42 };  // ASCII 'B'
-    constexpr std::byte sell_indicator{ 0x53 }; // ASCII 'S'
-
-    switch (indicator) {
-    case buy_indicator:
-        return Side::BID;
-    case sell_indicator:
-        return Side::ASK;
-    default:
-        throw std::runtime_error{ "Invalid ITCH Add Order side" };
-    }
-}
-
-inline OrderQuantityChange decode_quantity_change(const ByteBuffer payload)
-{
-    constexpr std::size_t shares_offset{ 19 };
-
-    return {
-        .reference = read_big_endian<OrderReference>(payload, order_reference_offset),
-        .shares = read_big_endian<ShareQuantity>(payload, shares_offset),
-    };
-}
-
 } // namespace itch::detail
 
+// Symbol replay reads these fields while scanning the feed, before decoding matching orders.
 inline ItchTimestamp decode_timestamp(const ByteBuffer payload)
 {
     constexpr std::size_t timestamp_offset{ 5 };
@@ -140,92 +95,6 @@ inline ItchTimestamp decode_timestamp(const ByteBuffer payload)
     return ItchTimestamp{ static_cast<ItchTimestamp::rep>(nanoseconds) };
 }
 
-inline AddOrder decode_add_order(const ByteBuffer payload)
-{
-    constexpr std::size_t add_order_size{ 36 };
-    constexpr std::size_t attributed_add_order_size{ 40 };
-    constexpr std::size_t side_offset{ 19 };
-    constexpr std::size_t shares_offset{ 20 };
-    constexpr std::size_t price_offset{ 32 };
-
-    if (!payload.empty() && payload.front() == itch::attributed_add_order_type) {
-        itch::detail::validate_message(
-            payload, itch::attributed_add_order_type, attributed_add_order_size, "Attributed Add Order"
-        );
-    } else {
-        itch::detail::validate_message(payload, itch::add_order_type, add_order_size, "Add Order");
-    }
-
-    return {
-        .reference = itch::detail::read_big_endian<OrderReference>(payload, itch::detail::order_reference_offset),
-        .shares = itch::detail::read_big_endian<ShareQuantity>(payload, shares_offset),
-        .price = itch::detail::read_big_endian<Price>(payload, price_offset),
-        .side = itch::detail::decode_side(payload[side_offset]),
-    };
-}
-
-inline OrderQuantityChange decode_execute_order(const ByteBuffer payload)
-{
-    constexpr std::size_t message_size{ 31 };
-
-    itch::detail::validate_message(payload, itch::execute_order_type, message_size, "Execute Order");
-
-    return itch::detail::decode_quantity_change(payload);
-}
-
-inline PricedExecution decode_execute_order_with_price(const ByteBuffer payload)
-{
-    constexpr std::size_t message_size{ 36 };
-    constexpr std::size_t price_offset{ 32 };
-
-    itch::detail::validate_message(
-        payload, itch::execute_order_with_price_type, message_size, "Order Executed With Price"
-    );
-
-    const auto [reference, shares]{ itch::detail::decode_quantity_change(payload) };
-
-    return {
-        .reference = reference,
-        .shares = shares,
-        .execution_price = itch::detail::read_big_endian<Price>(payload, price_offset),
-    };
-}
-
-inline OrderQuantityChange decode_cancel_order(const ByteBuffer payload)
-{
-    constexpr std::size_t message_size{ 23 };
-
-    itch::detail::validate_message(payload, itch::cancel_order_type, message_size, "Cancel Order");
-
-    return itch::detail::decode_quantity_change(payload);
-}
-
-inline OrderReference decode_delete_order_reference(const ByteBuffer payload)
-{
-    constexpr std::size_t message_size{ 19 };
-
-    itch::detail::validate_message(payload, itch::delete_order_type, message_size, "Delete Order");
-
-    return itch::detail::read_big_endian<OrderReference>(payload, itch::detail::order_reference_offset);
-}
-
-inline OrderReplacement decode_replace_order(const ByteBuffer payload)
-{
-    constexpr std::size_t message_size{ 35 };
-    constexpr std::size_t new_reference_offset{ 19 };
-    constexpr std::size_t shares_offset{ 27 };
-    constexpr std::size_t price_offset{ 31 };
-
-    itch::detail::validate_message(payload, itch::replace_order_type, message_size, "Order Replace");
-
-    return {
-        .old_reference = itch::detail::read_big_endian<OrderReference>(payload, itch::detail::order_reference_offset),
-        .new_reference = itch::detail::read_big_endian<OrderReference>(payload, new_reference_offset),
-        .shares = itch::detail::read_big_endian<ShareQuantity>(payload, shares_offset),
-        .price = itch::detail::read_big_endian<Price>(payload, price_offset),
-    };
-}
-
 inline StockLocate decode_stock_locate(const ByteBuffer payload)
 {
     constexpr std::size_t locate_offset{ 1 };
@@ -236,29 +105,20 @@ inline StockLocate decode_stock_locate(const ByteBuffer payload)
     return itch::detail::read_big_endian<StockLocate>(payload, locate_offset);
 }
 
-inline StockDirectoryEntry decode_stock_directory(const ByteBuffer payload)
-{
-    constexpr std::size_t message_size{ 39 };
-    constexpr std::size_t stock_offset{ 11 };
-    constexpr std::size_t stock_size{ 8 };
+AddOrder decode_add_order(const ByteBuffer payload);
 
-    itch::detail::validate_message(payload, itch::stock_directory_type, message_size, "Stock Directory");
+OrderQuantityChange decode_execute_order(const ByteBuffer payload);
 
-    const auto stock{ payload.subspan(stock_offset, stock_size) };
-    const std::string_view symbol{ reinterpret_cast<const char*>(stock.data()), stock.size() };
-    const auto last_character{ symbol.find_last_not_of(' ') };
+PricedExecution decode_execute_order_with_price(const ByteBuffer payload);
 
-    if (last_character == std::string_view::npos) {
-        throw std::runtime_error{ "Empty ITCH Stock Directory symbol" };
-    }
+OrderQuantityChange decode_cancel_order(const ByteBuffer payload);
 
-    return { .locate = decode_stock_locate(payload), .symbol = symbol.substr(0, last_character + 1) };
-}
+OrderReference decode_delete_order_reference(const ByteBuffer payload);
 
-inline void validate_system_event(const ByteBuffer payload)
-{
-    constexpr std::size_t message_size{ 12 };
-    itch::detail::validate_message(payload, itch::system_event_type, message_size, "System Event");
-}
+OrderReplacement decode_replace_order(const ByteBuffer payload);
+
+StockDirectoryEntry decode_stock_directory(const ByteBuffer payload);
+
+void validate_system_event(const ByteBuffer payload);
 
 #endif // ITCH_REPLAY_ORDERBOOK_ITCH_DECODER_H
