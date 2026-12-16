@@ -9,6 +9,18 @@ namespace {
 
 constexpr std::size_t order_reference_offset{ 11 };
 
+[[noreturn]] void throw_invalid_message_size(const char* name)
+{
+    throw std::runtime_error{ std::string{ "Invalid ITCH " } + name + " payload size" };
+}
+
+[[noreturn]] void throw_unexpected_message_type(const std::byte type, const char* name)
+{
+    throw std::runtime_error{
+        std::string{ "Expected an ITCH " } + name + " (" + std::to_integer<char>(type) + ") message"
+    };
+}
+
 void validate_message(
     const ByteBuffer payload,
     const std::byte type,
@@ -16,14 +28,12 @@ void validate_message(
     const char* name
 )
 {
-    if (payload.size() != size) {
-        throw std::runtime_error{ std::string{ "Invalid ITCH " } + name + " payload size" };
+    if (payload.size() != size) [[unlikely]] {
+        throw_invalid_message_size(name);
     }
 
-    if (payload.front() != type) {
-        throw std::runtime_error{
-            std::string{ "Expected an ITCH " } + name + " (" + std::to_integer<char>(type) + ") message"
-        };
+    if (payload.front() != type) [[unlikely]] {
+        throw_unexpected_message_type(type, name);
     }
 }
 
@@ -173,9 +183,9 @@ OrderEvent decode_order_event(const ByteBuffer payload)
         throw std::runtime_error{ "Empty ITCH order message" };
     }
 
-    switch (payload.front()) {
-    case add_order_type:
-    case attributed_add_order_type: {
+    // Group wire variants for the same operation to keep the remaining switch small.
+    const auto type{ payload.front() };
+    if (type == add_order_type || type == attributed_add_order_type) {
         const auto [reference, shares, price, side]{ decode_add_order(payload) };
 
         return Order{
@@ -185,13 +195,17 @@ OrderEvent decode_order_event(const ByteBuffer payload)
             .side = side
         };
     }
-    case execute_order_type:
-        return OrderExecuted{ decode_execute_order(payload) };
-    case execute_order_with_price_type: {
+    if (type == execute_order_type || type == execute_order_with_price_type) {
+        if (type == execute_order_type) {
+            return OrderExecuted{ decode_execute_order(payload) };
+        }
+
         const auto execution{ decode_execute_order_with_price(payload) };
 
         return OrderExecuted{ { execution.reference, execution.shares } };
     }
+
+    switch (type) {
     case cancel_order_type:
         return OrderCanceled{ decode_cancel_order(payload) };
     case delete_order_type:

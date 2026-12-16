@@ -1,9 +1,11 @@
 #ifndef ITCH_REPLAY_ORDERBOOK_ITCH_DECODER_H
 #define ITCH_REPLAY_ORDERBOOK_ITCH_DECODER_H
 
+#include <bit>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <stdexcept>
 #include <string_view>
 
@@ -68,14 +70,27 @@ namespace itch::detail {
 template <typename UInt, std::size_t Width = sizeof(UInt)>
 inline UInt read_big_endian(const ByteBuffer payload, const std::size_t offset)
 {
-    constexpr unsigned int byte_radix{ 256 };
-    UInt value{};
+    const auto bytes{ payload.subspan(offset, Width) };
+    constexpr auto native_order{ std::endian::native };
 
-    for (const auto byte : payload.subspan(offset, Width)) {
-        value = static_cast<UInt>(value * byte_radix + std::to_integer<UInt>(byte));
+    if constexpr (Width == sizeof(UInt) && (native_order == std::endian::little || native_order == std::endian::big)) {
+        UInt value{};
+        std::memcpy(&value, bytes.data(), sizeof(value));
+        if constexpr (native_order == std::endian::little) {
+            value = std::byteswap(value);
+        }
+        return value;
     }
+    else {
+        constexpr unsigned int byte_radix{ 256 };
+        UInt value{};
 
-    return value;
+        for (const auto byte : bytes) {
+            value = static_cast<UInt>(value * byte_radix + std::to_integer<UInt>(byte));
+        }
+
+        return value;
+    }
 }
 
 } // namespace itch::detail
