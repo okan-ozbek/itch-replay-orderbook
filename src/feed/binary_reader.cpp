@@ -1,4 +1,4 @@
-#include "../../include/binary_reader.h"
+#include <itch/feed/binary_reader.h>
 
 ByteBuffer read_frame(const ByteBuffer bytes, std::size_t& offset)
 {

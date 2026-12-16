@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-#include "order_types.h"
+#include <itch/orderbook/types.h>
 
 namespace itch::detail {
 

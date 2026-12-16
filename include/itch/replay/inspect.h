@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <limits>
 
-#include "binary_reader.h"
+#include <itch/feed/binary_reader.h>
 
 using MessageCounts = std::array<std::size_t, std::numeric_limits<std::uint8_t>::max() + 1>;
 

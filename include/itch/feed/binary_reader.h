@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-#include "byte_buffer.h"
+#include <itch/feed/byte_buffer.h>
 
 namespace itch {
 

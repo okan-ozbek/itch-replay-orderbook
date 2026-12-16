@@ -15,11 +15,12 @@
 #include <utility>
 #include <vector>
 
-#include "binary_reader.h"
-#include "indexed_orderbook.h"
-#include "itch_decoder.h"
-#include "order_event.h"
-#include "orderbook.h"
+#include <itch/feed/binary_reader.h>
+#include <itch/feed/decode_order_event.h>
+#include <itch/feed/itch_decoder.h>
+#include <itch/orderbook/indexed_orderbook.h>
+#include <itch/orderbook/order_event.h>
+#include <itch/orderbook/orderbook.h>
 
 struct SymbolOrderbook
 {

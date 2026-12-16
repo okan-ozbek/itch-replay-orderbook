@@ -1,7 +1,7 @@
 #ifndef ITCH_REPLAY_ORDERBOOK_DENSE_ORDER_INDEX_H
 #define ITCH_REPLAY_ORDERBOOK_DENSE_ORDER_INDEX_H
 
-#include "flat_order_index.h"
+#include <itch/orderbook/detail/flat_order_index.h>
 
 namespace itch::detail {
 

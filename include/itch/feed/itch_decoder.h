@@ -9,8 +9,8 @@
 #include <stdexcept>
 #include <string_view>
 
-#include "byte_buffer.h"
-#include "order_types.h"
+#include <itch/feed/byte_buffer.h>
+#include <itch/orderbook/order_event.h>
 
 using ShareQuantity = std::uint32_t;
 using StockLocate = std::uint16_t;
@@ -24,12 +24,6 @@ struct AddOrder
     Side side;
 };
 
-struct OrderQuantityChange
-{
-    OrderReference reference;
-    ShareQuantity shares;
-};
-
 struct PricedExecution
 {
     OrderReference reference;
@@ -41,14 +35,6 @@ struct StockDirectoryEntry
 {
     StockLocate locate;
     std::string_view symbol;
-};
-
-struct OrderReplacement
-{
-    OrderReference old_reference;
-    OrderReference new_reference;
-    ShareQuantity shares;
-    Price price;
 };
 
 namespace itch {

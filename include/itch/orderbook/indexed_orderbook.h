@@ -8,10 +8,10 @@
 #include <utility>
 #include <vector>
 
-#include "dense_order_index.h"
-#include "flat_order_index.h"
-#include "orderbook.h"
-#include "price_ladder_levels.h"
+#include <itch/orderbook/detail/dense_order_index.h>
+#include <itch/orderbook/detail/flat_order_index.h>
+#include <itch/orderbook/orderbook.h>
+#include <itch/orderbook/detail/price_ladder_levels.h>
 
 namespace itch::detail {
 

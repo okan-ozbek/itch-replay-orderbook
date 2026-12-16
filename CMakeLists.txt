@@ -6,8 +6,9 @@ FIND_PACKAGE(Threads REQUIRED)
 
 SET(ITCH_REPLAY_SOURCES
     src/feed/binary_reader.cpp
+    src/feed/decode_order_event.cpp
     src/feed/itch_decoder.cpp
-    src/order_event.cpp
+    src/orderbook/order_event.cpp
     src/replay/inspect.cpp
     src/replay/replay.cpp
 )
@@ -15,11 +16,12 @@ SET(ITCH_REPLAY_SOURCES
 ADD_EXECUTABLE(
     itch_replay
     app/main.cpp
-    include/orderbook.h
+    include/itch/orderbook/orderbook.h
     ${ITCH_REPLAY_SOURCES}
 )
 
 TARGET_COMPILE_FEATURES(itch_replay PRIVATE cxx_std_23)
+TARGET_INCLUDE_DIRECTORIES(itch_replay PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 TARGET_LINK_LIBRARIES(itch_replay PRIVATE Threads::Threads)
 
 INCLUDE(FetchContent)
@@ -38,6 +40,7 @@ ADD_EXECUTABLE(
     ${ITCH_REPLAY_SOURCES}
 )
 TARGET_COMPILE_FEATURES(itch_replay_tests PRIVATE cxx_std_23)
+TARGET_INCLUDE_DIRECTORIES(itch_replay_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 TARGET_LINK_LIBRARIES(itch_replay_tests PRIVATE Catch2::Catch2WithMain Threads::Threads)
 
 INCLUDE(CTest)
@@ -72,6 +75,7 @@ IF(ITCH_BUILD_BENCHMARKS)
     )
 
     TARGET_COMPILE_FEATURES(itch_replay_bench PRIVATE cxx_std_23)
+    TARGET_INCLUDE_DIRECTORIES(itch_replay_bench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
     TARGET_LINK_LIBRARIES(itch_replay_bench PRIVATE benchmark::benchmark Threads::Threads)
 
     ADD_EXECUTABLE(
@@ -81,5 +85,6 @@ IF(ITCH_BUILD_BENCHMARKS)
     )
 
     TARGET_COMPILE_FEATURES(itch_replay_latency PRIVATE cxx_std_23)
+    TARGET_INCLUDE_DIRECTORIES(itch_replay_latency PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
     TARGET_LINK_LIBRARIES(itch_replay_latency PRIVATE benchmark::benchmark Threads::Threads)
 ENDIF()

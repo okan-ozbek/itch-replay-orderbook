@@ -13,9 +13,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers.hpp>
 
-#include "../include/itch_decoder.h"
-#include "../include/orderbook.h"
-#include "../include/replay.h"
+#include <itch/feed/itch_decoder.h>
+#include <itch/orderbook/orderbook.h>
+#include <itch/replay/replay.h>
 
 namespace {
 

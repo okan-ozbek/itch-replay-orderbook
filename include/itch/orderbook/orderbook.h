@@ -16,35 +16,11 @@
 #include <utility>
 #include <vector>
 
-#include "order_types.h"
-#include "price_ladder_levels.h"
-#include "sorted_vector_levels.h"
+#include <itch/orderbook/detail/price_ladder_levels.h>
+#include <itch/orderbook/detail/sorted_vector_levels.h>
+#include <itch/orderbook/order.h>
 
-using Quantity = std::uint32_t;
 using BestQuote = std::optional<std::pair<Price, Quantity>>;
-
-struct Order
-{
-    OrderReference id;
-    Quantity quantity;
-    Price price;
-    Side side;
-
-    void fill(const Quantity fill_quantity)
-    {
-        if (fill_quantity > quantity) {
-            throw std::runtime_error{ "Fill quantity exceeds order quantity" };
-        }
-
-        quantity -= fill_quantity;
-    }
-
-    [[nodiscard]]
-    bool is_filled() const
-    {
-        return quantity == 0;
-    }
-};
 
 using Orders = std::vector<Order>;
 

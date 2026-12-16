@@ -13,9 +13,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers.hpp>
 
-#include "../include/indexed_orderbook.h"
-#include "../include/order_event.h"
-#include "../include/orderbook.h"
+#include <itch/orderbook/indexed_orderbook.h>
+#include <itch/orderbook/order_event.h>
+#include <itch/orderbook/orderbook.h>
 
 TEST_CASE("Orderbook::add() should add the right amount to the given side", "[Orderbook]")
 {

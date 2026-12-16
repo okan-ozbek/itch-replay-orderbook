@@ -12,8 +12,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers.hpp>
 
-#include "../include/binary_reader.h"
-#include "../include/inspect.h"
+#include <itch/feed/binary_reader.h>
+#include <itch/replay/inspect.h>
 
 namespace {
 

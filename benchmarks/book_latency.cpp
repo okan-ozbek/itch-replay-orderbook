@@ -23,8 +23,8 @@
 
 #include <benchmark/benchmark.h>
 
-#include "../include/indexed_orderbook.h"
-#include "../include/replay.h"
+#include <itch/orderbook/indexed_orderbook.h>
+#include <itch/replay/replay.h>
 
 namespace {
 

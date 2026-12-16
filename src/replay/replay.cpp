@@ -1,4 +1,4 @@
-#include "../../include/replay.h"
+#include <itch/replay/replay.h>
 
 namespace itch::detail {
 

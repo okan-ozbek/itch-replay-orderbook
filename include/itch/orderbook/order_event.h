@@ -5,8 +5,21 @@
 #include <span>
 #include <variant>
 
-#include "itch_decoder.h"
-#include "orderbook.h"
+#include <itch/orderbook/order.h>
+
+struct OrderQuantityChange
+{
+    OrderReference reference;
+    Quantity shares;
+};
+
+struct OrderReplacement
+{
+    OrderReference old_reference;
+    OrderReference new_reference;
+    Quantity shares;
+    Price price;
+};
 
 namespace itch {
 
@@ -26,8 +39,6 @@ struct OrderDeleted
 };
 
 using OrderEvent = std::variant<Order, OrderExecuted, OrderCanceled, OrderDeleted, OrderReplacement>;
-
-OrderEvent decode_order_event(const ByteBuffer payload);
 
 namespace detail {
 

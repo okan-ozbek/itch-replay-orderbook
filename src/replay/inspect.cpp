@@ -1,4 +1,4 @@
-#include "../../include/inspect.h"
+#include <itch/replay/inspect.h>
 
 namespace {
 
