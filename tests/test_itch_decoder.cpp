@@ -14,6 +14,7 @@
 #include <catch2/matchers/catch_matchers.hpp>
 
 #include <itch/feed/itch_decoder.h>
+#include <itch/orderbook/apply_order_event.h>
 #include <itch/orderbook/orderbook.h>
 #include <itch/replay/replay.h>
 

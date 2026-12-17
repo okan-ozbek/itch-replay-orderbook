@@ -4,16 +4,20 @@
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_template_test_macros.hpp>
 #include <catch2/matchers/catch_matchers.hpp>
 
+#include <itch/orderbook/apply_order_event.h>
 #include <itch/orderbook/indexed_orderbook.h>
 #include <itch/orderbook/order_event.h>
 #include <itch/orderbook/orderbook.h>
@@ -27,6 +31,16 @@ concept AcceptsSwappedReplaceArguments = requires (Book& book, itch::Price price
 
 static_assert(!AcceptsSwappedReplaceArguments<itch::Orderbook>);
 static_assert(!AcceptsSwappedReplaceArguments<itch::IndexedLadderOrderbook>);
+
+template <typename Book>
+Book make_test_book()
+{
+    if constexpr (std::same_as<Book, itch::DenseIndexedLadderOrderbook>) {
+        return Book{ 16 };
+    } else {
+        return Book{};
+    }
+}
 
 } // namespace
 
@@ -229,6 +243,92 @@ TEST_CASE("Orderbook::replace() transfers the order to a new reference", "[Order
     }
 }
 
+TEMPLATE_TEST_CASE(
+    "Rejected updates and unknown references leave the book intact",
+    "[Orderbook]",
+    itch::Orderbook,
+    itch::SortedVectorOrderbook,
+    itch::PriceLadderOrderbook,
+    itch::IndexedLadderOrderbook,
+    itch::DenseIndexedLadderOrderbook
+)
+{
+    auto book{ make_test_book<TestType>() };
+    constexpr itch::Price bid_price{ 999900 };
+    constexpr itch::Price ask_price{ 1000001 };
+    constexpr itch::Price unused_price{ 999800 };
+    constexpr itch::Quantity bid_quantity{ 100 };
+    constexpr itch::Quantity ask_quantity{ 50 };
+
+    book.add({ 1, bid_quantity, bid_price, itch::Side::BID });
+    book.add({ 2, ask_quantity, ask_price, itch::Side::ASK });
+
+    SECTION("Duplicate adds at the same or another price")
+    {
+        CHECK_THROWS_WITH(
+            book.add({ 1, ask_quantity, bid_price, itch::Side::BID }),
+            "Order reference already exists"
+        );
+        CHECK_THROWS_WITH(
+            book.add({ 1, ask_quantity, unused_price, itch::Side::ASK }),
+            "Order reference already exists"
+        );
+    }
+
+    SECTION("Unknown references inside and outside the dense index range")
+    {
+        for (const itch::OrderReference missing : { 15, 1000 }) {
+            CAPTURE(missing);
+            book.execute(missing, bid_quantity);
+            book.cancel(missing, bid_quantity);
+            book.remove(missing);
+            book.replace(missing, 1, ask_quantity, unused_price);
+            book.replace(missing, 3, ask_quantity, unused_price);
+        }
+    }
+
+    SECTION("Excessive execution or cancellation quantities")
+    {
+        CHECK_THROWS_WITH(book.execute(1, itch::Quantity{ 101 }), "Fill quantity exceeds order quantity");
+        CHECK_THROWS_WITH(book.cancel(2, itch::Quantity{ 51 }), "Fill quantity exceeds order quantity");
+    }
+
+    SECTION("Replacement with a live reference or the same reference")
+    {
+        CHECK_THROWS_WITH(book.replace(1, 2, ask_quantity, unused_price), "Replacement order reference already exists");
+        CHECK_THROWS_WITH(book.replace(1, 1, ask_quantity, unused_price), "Replacement order reference already exists");
+    }
+
+    CHECK((book.best(itch::Side::BID) == itch::Quote{ bid_price, bid_quantity.shares }));
+    CHECK((book.best(itch::Side::ASK) == itch::Quote{ ask_price, ask_quantity.shares }));
+    CHECK(book.find(unused_price).empty());
+
+    const auto bids{ book.find(bid_price) };
+    REQUIRE(bids.size() == 1);
+    CHECK(bids.front().quantity == bid_quantity);
+    const auto asks{ book.find(ask_price) };
+    REQUIRE(asks.size() == 1);
+    CHECK(asks.front().quantity == ask_quantity);
+
+    book.remove(1);
+    book.remove(2);
+    CHECK_FALSE(book.best(itch::Side::BID).has_value());
+    CHECK_FALSE(book.best(itch::Side::ASK).has_value());
+}
+
+TEST_CASE("A rejected replacement outside the dense index keeps the old order", "[Orderbook]")
+{
+    itch::DenseIndexedLadderOrderbook book{ 2 };
+    constexpr itch::Price price{ 999900 };
+    constexpr itch::Quantity quantity{ 10 };
+    book.add({ 1, quantity, price, itch::Side::BID });
+
+    CHECK_THROWS_AS(book.replace(1, 2, quantity, price), std::out_of_range);
+    CHECK((book.best(itch::Side::BID) == itch::Quote{ price, quantity.shares }));
+    book.remove(1);
+    CHECK_FALSE(book.best(itch::Side::BID).has_value());
+}
+
 TEST_CASE("All books report quote quantities above the per-order limit", "[Orderbook]")
 {
     const auto check_quote = [](auto&& book) {
@@ -403,23 +503,31 @@ TEST_CASE("The indexed ladder preserves FIFO order through index growth and slot
     CHECK_FALSE(indexed.best(itch::Side::ASK).has_value());
 }
 
-TEST_CASE("Indexed book copies own their cached grid and fallback levels", "[Orderbook]")
+TEMPLATE_TEST_CASE(
+    "Copied and moved books keep independent quotes at price-grid boundaries",
+    "[Orderbook]",
+    itch::Orderbook,
+    itch::SortedVectorOrderbook,
+    itch::PriceLadderOrderbook,
+    itch::IndexedLadderOrderbook,
+    itch::DenseIndexedLadderOrderbook
+)
 {
-    constexpr itch::Price grid_price{ 999900 };
-    constexpr itch::Price fallback_price{ 999901 };
-    itch::IndexedLadderOrderbook original;
+    constexpr itch::Price grid_price{ 5'000'000 };
+    constexpr itch::Price fallback_price{ 5'000'001 };
+    auto original{ make_test_book<TestType>() };
     original.add({ 1, itch::Quantity{ 10 }, grid_price, itch::Side::BID });
     original.add({ 2, itch::Quantity{ 20 }, fallback_price, itch::Side::ASK });
     original.add({ 3, itch::Quantity{ 30 }, fallback_price, itch::Side::ASK });
     original.remove(3);
 
-    itch::IndexedLadderOrderbook copied{ original };
-    itch::IndexedLadderOrderbook assigned;
+    TestType copied{ original };
+    auto assigned{ make_test_book<TestType>() };
     assigned = original;
     original.remove(1);
     original.remove(2);
 
-    itch::IndexedLadderOrderbook moved{ std::move(copied) };
+    TestType moved{ std::move(copied) };
     moved.execute(1, itch::Quantity{ 4 });
     moved.remove(2);
     CHECK((moved.best(itch::Side::BID) == itch::Quote{ grid_price, 6 }));

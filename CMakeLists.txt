@@ -16,6 +16,8 @@ SET(ITCH_REPLAY_SOURCES
 ADD_EXECUTABLE(
     itch_replay
     app/main.cpp
+    app/cli_options.cpp
+    app/output.cpp
     include/itch/orderbook/orderbook.h
     ${ITCH_REPLAY_SOURCES}
 )

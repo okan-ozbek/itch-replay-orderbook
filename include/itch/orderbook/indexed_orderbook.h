@@ -32,11 +32,44 @@ class IndexedLadderBook
 
     using Levels = PriceLadderLevels<Level, Allocator>;
 
+    struct BookLevels;
+    using LevelsAllocator = Allocator<BookLevels>;
+    using LevelsTraits = std::allocator_traits<LevelsAllocator>;
+
     struct BookLevels
     {
+        // Retain the allocator that owns this allocation for the deleter.
+        [[no_unique_address]] LevelsAllocator allocator;
         Levels bids;
         Levels asks;
+
+        explicit BookLevels(const LevelsAllocator& owner)
+            : allocator{ owner }
+        {
+        }
+
+        BookLevels(const LevelsAllocator& owner, const BookLevels& other)
+            : allocator{ owner }
+            , bids{ other.bids }
+            , asks{ other.asks }
+        {
+        }
     };
+
+    struct BookLevelsDeleter
+    {
+        using pointer = typename LevelsTraits::pointer;
+
+        void operator()(const pointer allocation) const noexcept
+        {
+            auto* levels{ std::to_address(allocation) };
+            auto allocator{ levels->allocator };
+            LevelsTraits::destroy(allocator, levels);
+            LevelsTraits::deallocate(allocator, allocation, 1);
+        }
+    };
+
+    using BookLevelsOwner = std::unique_ptr<BookLevels, BookLevelsDeleter>;
 
     struct RestingOrder
     {
@@ -58,7 +91,7 @@ public:
     }
 
     IndexedLadderBook(const IndexedLadderBook& other)
-        : m_levels{ std::allocate_shared<BookLevels>(Allocator<BookLevels>{}, *other.m_levels) }
+        : m_levels{ allocate_book_levels(*other.m_levels) }
         , m_index{ other.m_index }
         , m_orders{ other.m_orders }
         , m_free{ other.m_free }
@@ -155,10 +188,25 @@ public:
 
 private:
     // Keep the storage at the same address when the book moves.
-    std::shared_ptr<BookLevels> m_levels{ std::allocate_shared<BookLevels>(Allocator<BookLevels>{}) };
+    BookLevelsOwner m_levels{ allocate_book_levels() };
     Index m_index;
     std::vector<RestingOrder, Allocator<RestingOrder>> m_orders;
     OrderSlot m_free{ no_order_slot };
+
+    template <typename... Args>
+    static BookLevelsOwner allocate_book_levels(Args&&... args)
+    {
+        LevelsAllocator allocator{};
+        const auto allocation{ LevelsTraits::allocate(allocator, 1) };
+        try {
+            LevelsTraits::construct(allocator, std::to_address(allocation), allocator, std::forward<Args>(args)...);
+        } catch (...) {
+            LevelsTraits::deallocate(allocator, allocation, 1);
+            throw;
+        }
+
+        return BookLevelsOwner{ allocation };
+    }
 
     [[nodiscard]]
     Levels* levels_for(const Side side) noexcept

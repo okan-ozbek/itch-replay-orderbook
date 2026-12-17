@@ -19,6 +19,7 @@
 #include <itch/feed/binary_reader.h>
 #include <itch/feed/decode_order_event.h>
 #include <itch/feed/itch_decoder.h>
+#include <itch/orderbook/apply_order_event.h>
 #include <itch/orderbook/indexed_orderbook.h>
 #include <itch/orderbook/order_event.h>
 #include <itch/orderbook/orderbook.h>

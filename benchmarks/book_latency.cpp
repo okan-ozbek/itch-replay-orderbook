@@ -23,6 +23,7 @@
 
 #include <benchmark/benchmark.h>
 
+#include <itch/orderbook/apply_order_event.h>
 #include <itch/orderbook/indexed_orderbook.h>
 #include <itch/replay/replay.h>
 

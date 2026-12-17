@@ -60,11 +60,23 @@ template <typename PriceLevels, template <typename> typename Allocator = std::al
 class BasicOrderbook
 {
 public:
+    BasicOrderbook() = default;
+    BasicOrderbook(const BasicOrderbook&) = default;
+    BasicOrderbook(BasicOrderbook&&) = default;
+    BasicOrderbook& operator=(BasicOrderbook&&) = default;
+
+    BasicOrderbook& operator=(const BasicOrderbook& other)
+    {
+        if (this != &other) {
+            *this = BasicOrderbook{ other };
+        }
+
+        return *this;
+    }
+
     void add(const Order& order)
     {
-        if (auto* levels{ levels_for(order.side) }) {
-            add_at_level(*levels, order);
-        }
+        insert_order(order, "Order reference already exists");
     }
 
     void execute(const OrderReference id, const Quantity quantity)
@@ -94,12 +106,8 @@ public:
             return;
         }
 
-        if (m_table.contains(new_id)) {
-            throw std::runtime_error{ "Replacement order reference already exists" };
-        }
-
         const auto side{ old_order->second.side };
-        add({ new_id, quantity, price, side });
+        insert_order({ new_id, quantity, price, side }, "Replacement order reference already exists");
 
         try {
             remove(old_id);
@@ -177,19 +185,33 @@ private:
         return Quote{ price, total };
     }
 
-    void add_at_level(PriceLevels& levels, const Order& order)
+    void insert_order(const Order& order, const char* duplicate_error)
     {
-        const auto [level, created_level]{ levels.try_emplace(order.price) };
-        auto& orders{ level->second };
-        const auto previous_size{ orders.size() };
+        auto* levels{ levels_for(order.side) };
+        if (!levels) {
+            return;
+        }
+
+        const auto [indexed, inserted]{ m_table.try_emplace(order.id, order) };
+        if (!inserted) [[unlikely]] {
+            throw std::runtime_error{ duplicate_error };
+        }
 
         try {
-            orders.push_back(order);
-            m_table.insert_or_assign(order.id, order);
+            add_at_level(*levels, order);
         } catch (...) {
-            if (orders.size() > previous_size) {
-                orders.pop_back();
-            }
+            m_table.erase(indexed);
+            throw;
+        }
+    }
+
+    static void add_at_level(PriceLevels& levels, const Order& order)
+    {
+        const auto [level, created_level]{ levels.try_emplace(order.price) };
+
+        try {
+            level->second.push_back(order);
+        } catch (...) {
             if (created_level) {
                 levels.erase(level);
             }
