@@ -4,7 +4,6 @@
 #include <array>
 #include <condition_variable>
 #include <cstddef>
-#include <cstdint>
 #include <cstring>
 #include <exception>
 #include <istream>
@@ -30,7 +29,7 @@ enum class FrameReader
 
 inline constexpr std::size_t frame_block_size{ 4 * 1024 * 1024 };
 
-ByteBuffer read_frame(const ByteBuffer bytes, std::size_t& offset);
+ByteBuffer read_frame(ByteBuffer bytes, std::size_t& offset);
 
 namespace detail {
 
@@ -58,7 +57,7 @@ void for_each_frame(const ByteBuffer bytes, Visitor visit)
     }
 }
 
-bool read_stream_bytes(std::istream& input, const std::span<std::byte> destination);
+bool read_stream_bytes(std::istream& input, std::span<std::byte> destination);
 
 template <typename Visitor>
 void for_each_frame(std::istream& input, Visitor visit)
@@ -103,7 +102,7 @@ void for_each_frame(std::istream& input, Visitor visit)
 
 inline constexpr std::size_t frame_block_carry{ length_prefix_size + std::numeric_limits<std::uint16_t>::max() - 1 };
 
-std::size_t frame_block_storage_size(const std::size_t block_size);
+std::size_t frame_block_storage_size(std::size_t block_size);
 
 struct FrameBlockRead
 {
@@ -111,7 +110,7 @@ struct FrameBlockRead
     bool full;
 };
 
-FrameBlockRead read_frame_block(std::istream& input, const std::span<std::byte> buffer);
+FrameBlockRead read_frame_block(std::istream& input, std::span<std::byte> buffer);
 
 template <typename Visitor>
 std::optional<ByteBuffer> visit_complete_frames(const ByteBuffer bytes, Visitor& visit)
@@ -138,7 +137,7 @@ std::optional<ByteBuffer> visit_complete_frames(const ByteBuffer bytes, Visitor&
     return bytes.subspan(offset);
 }
 
-void validate_frame_tail(const ByteBuffer remaining);
+void validate_frame_tail(ByteBuffer remaining);
 
 template <typename Visitor>
 void for_each_block_frame(std::istream& input, Visitor visit, const std::size_t block_size = frame_block_size)
@@ -180,7 +179,7 @@ public:
         std::exception_ptr error;
     };
 
-    ReadAheadBlocks(std::istream& input, const std::size_t storage_size);
+    ReadAheadBlocks(std::istream& input, std::size_t storage_size);
 
     ~ReadAheadBlocks();
 

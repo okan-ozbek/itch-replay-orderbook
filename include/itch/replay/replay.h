@@ -64,7 +64,8 @@ void apply_order_message(const ByteBuffer payload, Book& book)
     apply_order_event(decode_order_event(payload), book);
 }
 
-[[noreturn]] void throw_unsupported_order_message(std::byte type);
+[[noreturn]]
+void throw_unsupported_order_message(std::byte type);
 
 inline bool is_displayed_order_message(const std::byte type)
 {
@@ -208,11 +209,11 @@ void for_each_symbol_order_message_with_checkpoints(
 
 } // namespace detail
 
-void replay(const ByteBuffer bytes, Orderbook& book);
+void replay(ByteBuffer bytes, Orderbook& book);
 
-void replay(std::istream& input, Orderbook& book, const FrameReader reader = FrameReader::PER_FRAME);
+void replay(std::istream& input, Orderbook& book, FrameReader reader = FrameReader::PER_FRAME);
 
-void replay(const ByteBuffer bytes, SymbolOrderbooks& books);
+void replay(ByteBuffer bytes, SymbolOrderbooks& books);
 
 template <StreamingReplayBook Book = Orderbook>
 BookReplayResult<Book> replay_symbol(
@@ -290,7 +291,7 @@ inline BookReplayResult<DenseIndexedLadderOrderbook> replay_dense_symbol(
 
 std::vector<OrderEvent> load_symbol_order_events(
     std::istream& input,
-    const std::string_view symbol
+    std::string_view symbol
 );
 
 } // namespace itch

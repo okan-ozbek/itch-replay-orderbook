@@ -37,6 +37,10 @@ public:
     [[nodiscard]]
     Position find(const OrderReference reference) const noexcept
     {
+        if (m_entries.empty()) [[unlikely]] {
+            return { 0, no_order_slot };
+        }
+
         const auto bucket{ find_bucket(m_entries, reference, m_shift) };
 
         return { bucket, m_entries[bucket].slot };
@@ -45,7 +49,12 @@ public:
     [[nodiscard]]
     Position prepare_insert(const OrderReference reference)
     {
-        if (m_size == m_entries.size() * 3 / 4) {
+        if (m_entries.empty()) [[unlikely]] {
+            m_entries.resize(initial_capacity);
+            m_size = 0;
+            m_shift = initial_shift;
+        }
+        else if (m_size == m_entries.size() * 3 / 4) {
             grow();
         }
 
@@ -78,10 +87,13 @@ public:
 
 private:
     static constexpr std::size_t initial_capacity{ 64 };
+    static constexpr unsigned int initial_shift{
+        std::numeric_limits<OrderReference>::digits - std::countr_zero(initial_capacity)
+    };
 
     std::vector<Entry, Allocator<Entry>> m_entries{ initial_capacity };
     std::size_t m_size{};
-    unsigned int m_shift{ std::numeric_limits<OrderReference>::digits - std::countr_zero(initial_capacity) };
+    unsigned int m_shift{ initial_shift };
 
     [[nodiscard]]
     static std::size_t home_bucket(const OrderReference reference, const unsigned int shift) noexcept

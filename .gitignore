@@ -33,3 +33,7 @@
 
 # Local historical ITCH captures and extracted data
 /data/itch/
+
+# CMake build directories used in the documentation
+/build/
+/build-benchmarks/
