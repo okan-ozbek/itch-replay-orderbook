@@ -5,7 +5,7 @@
 Extract [Nasdaq's Dec. 30, 2019 capture](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/12302019.NASDAQ_ITCH50.gz) into `data/itch/`. The archive SHA-256 is `ef03df46a27e6bda4dead017f84c2e3979df7211f02c7868b51d53fceb99c689`.
 
 ```sh
-cmake -S . -B build-benchmarks -DCMAKE_BUILD_TYPE=Release -DITCH_BUILD_BENCHMARKS=ON
+cmake -S . -B build-benchmarks -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DITCH_BUILD_BENCHMARKS=ON
 cmake --build build-benchmarks --config Release --target itch_replay itch_replay_bench itch_replay_latency
 ```
 

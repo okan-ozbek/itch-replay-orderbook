@@ -40,7 +40,7 @@ Both charts use about 945,000 timings per book. Dense IDs are prepared before ti
 
 ## Try it
 
-Build with CMake and a C++23 compiler. The fixture prints a bid of 70 shares.
+Build with CMake 3.20.3 or newer and a C++23 compiler. The fixture prints a bid of 70 shares.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -50,6 +50,8 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 For multi-config builds, use `build/Release/`. Windows executables end in `.exe`.
+
+For a CLI-only build, configure with `-DBUILD_TESTING=OFF`. Enable the benchmark executables with `-DITCH_BUILD_BENCHMARKS=ON`.
 
 For a real session, extract [Nasdaq's Dec. 30 capture](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/12302019.NASDAQ_ITCH50.gz) into `data/itch/`. Checkpoint times use Eastern Time.
 

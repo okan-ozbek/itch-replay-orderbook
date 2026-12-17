@@ -15,8 +15,9 @@
 
 #include <benchmark/benchmark.h>
 
-#include "../include/indexed_orderbook.h"
-#include "../include/replay.h"
+#include <itch/orderbook/apply_order_event.h>
+#include <itch/orderbook/indexed_orderbook.h>
+#include <itch/replay/replay.h>
 
 namespace {
 
@@ -154,7 +155,7 @@ int main(int argc, char* argv[])
             throw std::runtime_error{ std::format("Could not open '{}'", argv[1]) };
         }
 
-        const auto events{ load_symbol_order_events(input, argv[2]) };
+        const auto events{ itch::load_symbol_order_events(input, argv[2]) };
 
         if (events.empty()) {
             throw std::runtime_error{ std::format("Symbol '{}' has no displayed order events", argv[2]) };
@@ -167,33 +168,33 @@ int main(int argc, char* argv[])
         benchmark::AddCustomContext("symbol", argv[2]);
         benchmark::AddCustomContext("order_updates", std::to_string(events.size()));
         benchmark::AddCustomContext("dense_references", std::to_string(dense_reference_count));
-        benchmark::AddCustomContext("ladder_min_price", std::to_string(itch::detail::ladder_min_price));
-        benchmark::AddCustomContext("ladder_max_price", std::to_string(itch::detail::ladder_max_price));
-        benchmark::AddCustomContext("ladder_tick_size", std::to_string(itch::detail::ladder_tick_size));
+        benchmark::AddCustomContext("ladder_min_price", std::to_string(itch::detail::ladder_min_price.units));
+        benchmark::AddCustomContext("ladder_max_price", std::to_string(itch::detail::ladder_max_price.units));
+        benchmark::AddCustomContext("ladder_tick_size", std::to_string(itch::detail::ladder_tick_size.units));
 
-        register_book_benchmark<Orderbook, itch::detail::MapBook<CountingAllocator>>(
+        register_book_benchmark<itch::Orderbook, itch::detail::MapBook<CountingAllocator>>(
             "book_updates/map",
             std::span{ events }
         );
 
-        register_book_benchmark<SortedVectorOrderbook, itch::detail::SortedVectorBook<CountingAllocator>>(
+        register_book_benchmark<itch::SortedVectorOrderbook, itch::detail::SortedVectorBook<CountingAllocator>>(
             "book_updates/sorted-vector",
             std::span{ events }
         );
 
-        register_book_benchmark<PriceLadderOrderbook, itch::detail::PriceLadderBook<CountingAllocator>>(
+        register_book_benchmark<itch::PriceLadderOrderbook, itch::detail::PriceLadderBook<CountingAllocator>>(
             "book_updates/price-ladder",
             std::span{ events }
         );
 
-        register_book_benchmark<IndexedLadderOrderbook, itch::detail::IndexedLadderBook<CountingAllocator>>(
+        register_book_benchmark<itch::IndexedLadderOrderbook, itch::detail::IndexedLadderBook<CountingAllocator>>(
             "book_updates/indexed-ladder",
             std::span{ events }
         );
 
         using CountingDenseIndex = itch::detail::DenseOrderIndex<CountingAllocator>;
         register_book_benchmark<
-            DenseIndexedLadderOrderbook,
+            itch::DenseIndexedLadderOrderbook,
             itch::detail::IndexedLadderBook<CountingAllocator, CountingDenseIndex>
         >("book_updates/indexed-ladder-dense", std::span{ dense_events }, dense_reference_count);
 

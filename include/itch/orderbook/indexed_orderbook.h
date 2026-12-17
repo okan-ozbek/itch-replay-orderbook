@@ -8,12 +8,14 @@
 #include <utility>
 #include <vector>
 
-#include "dense_order_index.h"
-#include "flat_order_index.h"
-#include "orderbook.h"
-#include "price_ladder_levels.h"
+#include <itch/orderbook/detail/dense_order_index.h>
+#include <itch/orderbook/detail/flat_order_index.h>
+#include <itch/orderbook/orderbook.h>
+#include <itch/orderbook/detail/price_ladder_levels.h>
 
-namespace itch::detail {
+namespace itch {
+
+namespace detail {
 
 template <
     template <typename> typename Allocator = std::allocator,
@@ -23,18 +25,51 @@ class IndexedLadderBook
 {
     struct Level
     {
-        std::uint64_t quantity{};
+        LevelQuantity quantity{};
         OrderSlot first{ no_order_slot };
         OrderSlot last{ no_order_slot };
     };
 
     using Levels = PriceLadderLevels<Level, Allocator>;
 
+    struct BookLevels;
+    using LevelsAllocator = Allocator<BookLevels>;
+    using LevelsTraits = std::allocator_traits<LevelsAllocator>;
+
     struct BookLevels
     {
+        // Retain the allocator that owns this allocation for the deleter.
+        [[no_unique_address]] LevelsAllocator allocator;
         Levels bids;
         Levels asks;
+
+        explicit BookLevels(const LevelsAllocator& owner)
+            : allocator{ owner }
+        {
+        }
+
+        BookLevels(const LevelsAllocator& owner, const BookLevels& other)
+            : allocator{ owner }
+            , bids{ other.bids }
+            , asks{ other.asks }
+        {
+        }
     };
+
+    struct BookLevelsDeleter
+    {
+        using pointer = typename LevelsTraits::pointer;
+
+        void operator()(const pointer allocation) const noexcept
+        {
+            auto* levels{ std::to_address(allocation) };
+            auto allocator{ levels->allocator };
+            LevelsTraits::destroy(allocator, levels);
+            LevelsTraits::deallocate(allocator, allocation, 1);
+        }
+    };
+
+    using BookLevelsOwner = std::unique_ptr<BookLevels, BookLevelsDeleter>;
 
     struct RestingOrder
     {
@@ -56,7 +91,7 @@ public:
     }
 
     IndexedLadderBook(const IndexedLadderBook& other)
-        : m_levels{ std::allocate_shared<BookLevels>(Allocator<BookLevels>{}, *other.m_levels) }
+        : m_levels{ allocate_book_levels(*other.m_levels) }
         , m_index{ other.m_index }
         , m_orders{ other.m_orders }
         , m_free{ other.m_free }
@@ -130,7 +165,7 @@ public:
     {
         if (const auto* levels{ levels_for(side) }) {
             if (const auto* level{ levels->best_level(side) }) {
-                return std::pair{ level->first, static_cast<Quantity>(level->second.quantity) };
+                return Quote{ level->first, level->second.quantity };
             }
         }
 
@@ -153,10 +188,25 @@ public:
 
 private:
     // Keep the storage at the same address when the book moves.
-    std::shared_ptr<BookLevels> m_levels{ std::allocate_shared<BookLevels>(Allocator<BookLevels>{}) };
+    BookLevelsOwner m_levels{ allocate_book_levels() };
     Index m_index;
     std::vector<RestingOrder, Allocator<RestingOrder>> m_orders;
     OrderSlot m_free{ no_order_slot };
+
+    template <typename... Args>
+    static BookLevelsOwner allocate_book_levels(Args&&... args)
+    {
+        LevelsAllocator allocator{};
+        const auto allocation{ LevelsTraits::allocate(allocator, 1) };
+        try {
+            LevelsTraits::construct(allocator, std::to_address(allocation), allocator, std::forward<Args>(args)...);
+        } catch (...) {
+            LevelsTraits::deallocate(allocator, allocation, 1);
+            throw;
+        }
+
+        return BookLevelsOwner{ allocation };
+    }
 
     [[nodiscard]]
     Levels* levels_for(const Side side) noexcept
@@ -207,7 +257,7 @@ private:
             }
 
             level.last = slot;
-            level.quantity += order.quantity;
+            level.quantity += order.quantity.shares;
         }
         catch (...) {
             release_slot(slot);
@@ -263,10 +313,10 @@ private:
             throw std::runtime_error{ "Fill quantity exceeds order quantity" };
         }
 
-        resting.quantity -= quantity;
-        level.quantity -= quantity;
+        resting.quantity.shares -= quantity.shares;
+        level.quantity -= quantity.shares;
 
-        if (resting.quantity == 0) {
+        if (resting.quantity == Quantity{}) {
             unlink(level, resting);
 
             if (level.first == no_order_slot) {
@@ -310,11 +360,13 @@ private:
     }
 };
 
-} // namespace itch::detail
+} // namespace detail
 
-using IndexedLadderOrderbook = itch::detail::IndexedLadderBook<>;
-using DenseIndexedLadderOrderbook = itch::detail::IndexedLadderBook<
-    std::allocator, itch::detail::DenseOrderIndex<std::allocator>
+using IndexedLadderOrderbook = detail::IndexedLadderBook<>;
+using DenseIndexedLadderOrderbook = detail::IndexedLadderBook<
+    std::allocator, detail::DenseOrderIndex<std::allocator>
 >;
+
+} // namespace itch
 
 #endif // ITCH_REPLAY_ORDERBOOK_INDEXED_ORDERBOOK_H

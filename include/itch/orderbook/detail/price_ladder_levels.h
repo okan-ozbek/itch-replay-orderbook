@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-#include "order_types.h"
+#include <itch/orderbook/types.h>
 
 namespace itch::detail {
 
@@ -31,7 +31,7 @@ class PriceLadderLevels
     using Fallback = MapLevels<Orders, Allocator>;
     using Word = std::uint64_t;
     static constexpr std::size_t bits_per_word{ 64 };
-    static constexpr std::size_t slot_count{ (ladder_max_price - ladder_min_price) / ladder_tick_size + 1 };
+    static constexpr std::size_t slot_count{ (ladder_max_price.units - ladder_min_price.units) / ladder_tick_size.units + 1 };
     static constexpr std::size_t word_count{ (slot_count + bits_per_word - 1) / bits_per_word };
 
 public:
@@ -58,7 +58,7 @@ public:
         m_levels.reserve(slot_count);
 
         for (std::size_t slot{}; slot < slot_count; ++slot) {
-            const auto price{ ladder_min_price + static_cast<Price>(slot) * ladder_tick_size };
+            const Price price{ ladder_min_price.units + static_cast<std::uint32_t>(slot) * ladder_tick_size.units };
             m_levels.emplace_back(price, Orders{});
         }
     }
@@ -140,13 +140,13 @@ private:
             return std::nullopt;
         }
 
-        const auto offset{ price - ladder_min_price };
+        const auto offset{ price.units - ladder_min_price.units };
 
-        if (offset % ladder_tick_size != 0) {
+        if (offset % ladder_tick_size.units != 0) {
             return std::nullopt;
         }
 
-        return offset / ladder_tick_size;
+        return offset / ladder_tick_size.units;
     }
 
     static Word mask_for(const std::size_t slot)

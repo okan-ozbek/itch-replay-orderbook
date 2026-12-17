@@ -16,39 +16,30 @@
 #include <utility>
 #include <vector>
 
-#include "order_types.h"
-#include "price_ladder_levels.h"
-#include "sorted_vector_levels.h"
+#include <itch/orderbook/detail/price_ladder_levels.h>
+#include <itch/orderbook/detail/sorted_vector_levels.h>
+#include <itch/orderbook/order.h>
 
-using Quantity = std::uint32_t;
-using BestQuote = std::optional<std::pair<Price, Quantity>>;
+namespace itch {
 
-struct Order
+struct Quote
 {
-    OrderReference id;
-    Quantity quantity;
     Price price;
-    Side side;
+    LevelQuantity quantity{};
 
-    void fill(const Quantity fill_quantity)
-    {
-        if (fill_quantity > quantity) {
-            throw std::runtime_error{ "Fill quantity exceeds order quantity" };
-        }
-
-        quantity -= fill_quantity;
-    }
-
-    [[nodiscard]]
-    bool is_filled() const
-    {
-        return quantity == 0;
-    }
+    constexpr auto operator<=>(const Quote&) const = default;
 };
+
+using BestQuote = std::optional<Quote>;
 
 using Orders = std::vector<Order>;
 
-namespace itch::detail {
+namespace detail {
+
+[[noreturn]] inline void throw_missing_orderbook_state(const char* message)
+{
+    throw std::logic_error{ message };
+}
 
 template <template <typename> typename Allocator>
 using BookOrders = std::vector<Order, Allocator<Order>>;
@@ -69,11 +60,28 @@ template <typename PriceLevels, template <typename> typename Allocator = std::al
 class BasicOrderbook
 {
 public:
+    BasicOrderbook()
+    {
+        // Use more buckets to reduce collisions on the order-reference lookup path.
+        m_table.max_load_factor(0.8f);
+    }
+
+    BasicOrderbook(const BasicOrderbook&) = default;
+    BasicOrderbook(BasicOrderbook&&) = default;
+    BasicOrderbook& operator=(BasicOrderbook&&) = default;
+
+    BasicOrderbook& operator=(const BasicOrderbook& other)
+    {
+        if (this != &other) {
+            *this = BasicOrderbook{ other };
+        }
+
+        return *this;
+    }
+
     void add(const Order& order)
     {
-        if (auto* levels{ levels_for(order.side) }) {
-            add_at_level(*levels, order);
-        }
+        insert_order(order, "Order reference already exists");
     }
 
     void execute(const OrderReference id, const Quantity quantity)
@@ -103,12 +111,8 @@ public:
             return;
         }
 
-        if (m_table.contains(new_id)) {
-            throw std::runtime_error{ "Replacement order reference already exists" };
-        }
-
         const auto side{ old_order->second.side };
-        add({ new_id, quantity, price, side });
+        insert_order({ new_id, quantity, price, side }, "Replacement order reference already exists");
 
         try {
             remove(old_id);
@@ -179,26 +183,40 @@ private:
         }
 
         const auto& [price, orders]{ *level };
-        std::size_t total{};
+        LevelQuantity total{};
         for (const auto& order : orders) {
-            total += order.quantity;
+            total += order.quantity.shares;
         }
-        return std::pair{ price, static_cast<Quantity>(total) };
+        return Quote{ price, total };
     }
 
-    void add_at_level(PriceLevels& levels, const Order& order)
+    void insert_order(const Order& order, const char* duplicate_error)
     {
-        const auto [level, created_level]{ levels.try_emplace(order.price) };
-        auto& orders{ level->second };
-        const auto previous_size{ orders.size() };
+        auto* levels{ levels_for(order.side) };
+        if (!levels) {
+            return;
+        }
+
+        const auto [indexed, inserted]{ m_table.try_emplace(order.id, order) };
+        if (!inserted) [[unlikely]] {
+            throw std::runtime_error{ duplicate_error };
+        }
 
         try {
-            orders.push_back(order);
-            m_table.insert_or_assign(order.id, order);
+            add_at_level(*levels, order);
         } catch (...) {
-            if (orders.size() > previous_size) {
-                orders.pop_back();
-            }
+            m_table.erase(indexed);
+            throw;
+        }
+    }
+
+    static void add_at_level(PriceLevels& levels, const Order& order)
+    {
+        const auto [level, created_level]{ levels.try_emplace(order.price) };
+
+        try {
+            level->second.push_back(order);
+        } catch (...) {
             if (created_level) {
                 levels.erase(level);
             }
@@ -223,13 +241,13 @@ private:
     {
         auto& order{ indexed_order->second };
         const auto level{ levels.find(order.price) };
-        if (level == levels.end()) {
-            throw std::logic_error{ "Indexed order has no price level" };
+        if (level == levels.end()) [[unlikely]] {
+            throw_missing_orderbook_state("Indexed order has no price level");
         }
 
         auto& orders{ level->second };
-        if (orders.empty()) {
-            throw std::logic_error{ "Price level is empty" };
+        if (orders.empty()) [[unlikely]] {
+            throw_missing_orderbook_state("Price level is empty");
         }
 
         const auto resting_order = std::find_if(
@@ -237,8 +255,8 @@ private:
             orders.end(),
             [id = indexed_order->first](const Order& candidate) { return candidate.id == id; }
         );
-        if (resting_order == orders.end()) {
-            throw std::logic_error{ "Indexed order is missing from its price level" };
+        if (resting_order == orders.end()) [[unlikely]] {
+            throw_missing_orderbook_state("Indexed order is missing from its price level");
         }
 
         order.fill(quantity);
@@ -263,10 +281,12 @@ using SortedVectorBook = BasicOrderbook<SortedVectorLevels<BookOrders<Allocator>
 template <template <typename> typename Allocator>
 using PriceLadderBook = BasicOrderbook<PriceLadderLevels<BookOrders<Allocator>, Allocator>, Allocator>;
 
-} // namespace itch::detail
+} // namespace detail
 
-using Orderbook = itch::detail::MapBook<std::allocator>;
-using SortedVectorOrderbook = itch::detail::SortedVectorBook<std::allocator>;
-using PriceLadderOrderbook = itch::detail::PriceLadderBook<std::allocator>;
+using Orderbook = detail::MapBook<std::allocator>;
+using SortedVectorOrderbook = detail::SortedVectorBook<std::allocator>;
+using PriceLadderOrderbook = detail::PriceLadderBook<std::allocator>;
+
+} // namespace itch
 
 #endif //ITCH_REPLAY_ORDERBOOK_ORDERBOOK_H

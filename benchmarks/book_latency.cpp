@@ -23,8 +23,9 @@
 
 #include <benchmark/benchmark.h>
 
-#include "../include/indexed_orderbook.h"
-#include "../include/replay.h"
+#include <itch/orderbook/apply_order_event.h>
+#include <itch/orderbook/indexed_orderbook.h>
+#include <itch/replay/replay.h>
 
 namespace {
 
@@ -208,7 +209,7 @@ int main(int argc, char* argv[])
             throw std::runtime_error{ std::format("Could not open '{}'", argv[1]) };
         }
 
-        auto events{ load_symbol_order_events(input, argv[2]) };
+        auto events{ itch::load_symbol_order_events(input, argv[2]) };
 
         if (events.empty()) {
             throw std::runtime_error{ std::format("Symbol '{}' has no displayed order events", argv[2]) };
@@ -237,13 +238,13 @@ int main(int argc, char* argv[])
 
         std::cout << "book,percentile,ns,samples\n";
         write_latency_results("timer", timer_samples, tick_ns, counts);
-        measure_book<Orderbook>("map", events, positions, tick_ns, counts);
-        measure_book<SortedVectorOrderbook>("sorted-vector", events, positions, tick_ns, counts);
-        measure_book<PriceLadderOrderbook>("price-ladder", events, positions, tick_ns, counts);
-        measure_book<IndexedLadderOrderbook>("indexed-ladder", events, positions, tick_ns, counts);
+        measure_book<itch::Orderbook>("map", events, positions, tick_ns, counts);
+        measure_book<itch::SortedVectorOrderbook>("sorted-vector", events, positions, tick_ns, counts);
+        measure_book<itch::PriceLadderOrderbook>("price-ladder", events, positions, tick_ns, counts);
+        measure_book<itch::IndexedLadderOrderbook>("indexed-ladder", events, positions, tick_ns, counts);
 
         const auto dense_reference_count{ itch::remap_order_references(events) };
-        measure_book<DenseIndexedLadderOrderbook>(
+        measure_book<itch::DenseIndexedLadderOrderbook>(
             "indexed-ladder-dense", events, positions, tick_ns, counts, dense_reference_count
         );
 
