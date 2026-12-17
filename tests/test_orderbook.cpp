@@ -78,6 +78,23 @@ Book make_test_book()
 
 } // namespace
 
+TEMPLATE_TEST_CASE(
+    "A failed order allocation leaves no quote or order reference",
+    "[Orderbook]",
+    MapBookWithFailingAllocations,
+    SortedVectorBookWithFailingAllocations,
+    PriceLadderBookWithFailingAllocations
+)
+{
+    TestType book;
+    const itch::Order order{ 1, itch::Quantity{ 10 }, itch::Price{ 999900 }, itch::Side::BID };
+
+    CHECK_THROWS_AS(book.add(order), std::bad_alloc);
+    CHECK_FALSE(book.best(itch::Side::BID).has_value());
+    CHECK_THROWS_AS(book.add(order), std::bad_alloc);
+    CHECK_FALSE(book.best(itch::Side::BID).has_value());
+}
+
 TEST_CASE("Orderbook::add() should add the right amount to the given side", "[Orderbook]")
 {
     itch::Orderbook  book{};
