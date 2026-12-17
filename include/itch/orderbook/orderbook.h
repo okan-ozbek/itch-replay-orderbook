@@ -36,7 +36,8 @@ using Orders = std::vector<Order>;
 
 namespace detail {
 
-[[noreturn]] inline void throw_missing_orderbook_state(const char* message)
+[[noreturn]]
+inline void throw_missing_orderbook_state(const char* message)
 {
     throw std::logic_error{ message };
 }
@@ -203,22 +204,12 @@ private:
         }
 
         try {
-            add_at_level(*levels, order);
+            levels->try_emplace(order.price).first->second.push_back(order);
         } catch (...) {
             m_table.erase(indexed);
-            throw;
-        }
-    }
-
-    static void add_at_level(PriceLevels& levels, const Order& order)
-    {
-        const auto [level, created_level]{ levels.try_emplace(order.price) };
-
-        try {
-            level->second.push_back(order);
-        } catch (...) {
-            if (created_level) {
-                levels.erase(level);
+            const auto level{ levels->find(order.price) };
+            if (level != levels->end() && level->second.empty()) {
+                levels->erase(level);
             }
             throw;
         }

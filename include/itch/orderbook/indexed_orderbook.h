@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -91,7 +92,7 @@ public:
     }
 
     IndexedLadderBook(const IndexedLadderBook& other)
-        : m_levels{ allocate_book_levels(*other.m_levels) }
+        : m_levels{ other.m_levels ? allocate_book_levels(*other.m_levels) : nullptr }
         , m_index{ other.m_index }
         , m_orders{ other.m_orders }
         , m_free{ other.m_free }
@@ -104,7 +105,21 @@ public:
     }
 
     IndexedLadderBook(IndexedLadderBook&&) = default;
-    IndexedLadderBook& operator=(IndexedLadderBook&&) = default;
+
+    IndexedLadderBook& operator=(IndexedLadderBook&& other) noexcept(
+        std::is_nothrow_move_assignable_v<Index> && std::is_nothrow_move_assignable_v<decltype(m_orders)>
+    )
+    {
+        if (this != &other) {
+            m_levels = std::move(other.m_levels);
+            m_index = std::move(other.m_index);
+            m_orders = std::move(other.m_orders);
+            m_free = other.m_free;
+        }
+
+        return *this;
+    }
+
 
     IndexedLadderBook& operator=(const IndexedLadderBook& other)
     {
@@ -163,6 +178,10 @@ public:
     [[nodiscard]]
     BestQuote best(const Side side) const
     {
+        if (!m_levels) {
+            return std::nullopt;
+        }
+
         if (const auto* levels{ levels_for(side) }) {
             if (const auto* level{ levels->best_level(side) }) {
                 return Quote{ level->first, level->second.quantity };
@@ -175,6 +194,10 @@ public:
     [[nodiscard]]
     BookOrders<Allocator> find(const Price price)
     {
+        if (!m_levels) {
+            return {};
+        }
+
         if (const auto bid{ m_levels->bids.find(price) }; bid != m_levels->bids.end()) {
             return orders_at(bid->second);
         }
@@ -229,9 +252,7 @@ private:
 
     void insert_order(const Order& order, const char* duplicate_error)
     {
-        auto* levels{ levels_for(order.side) };
-
-        if (!levels) {
+        if (order.side != Side::BID && order.side != Side::ASK) {
             return;
         }
 
@@ -241,10 +262,17 @@ private:
             throw std::runtime_error{ duplicate_error };
         }
 
+        if (!m_levels) [[unlikely]] {
+            // A moved-from book can allocate fresh levels on its first valid add.
+            m_levels = allocate_book_levels();
+            m_free = no_order_slot;
+        }
+
+        auto& levels{ order.side == Side::BID ? m_levels->bids : m_levels->asks };
         const auto slot{ claim_slot(order) };
 
         try {
-            const auto price_level{ levels->try_emplace(order.price).first.level };
+            const auto price_level{ levels.try_emplace(order.price).first.level };
             auto& level{ price_level->second };
             m_orders[slot].price_level = price_level;
             m_orders[slot].previous = level.last;

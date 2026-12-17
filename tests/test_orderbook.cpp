@@ -8,6 +8,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
+#include <new>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -31,6 +33,38 @@ concept AcceptsSwappedReplaceArguments = requires (Book& book, itch::Price price
 
 static_assert(!AcceptsSwappedReplaceArguments<itch::Orderbook>);
 static_assert(!AcceptsSwappedReplaceArguments<itch::IndexedLadderOrderbook>);
+
+template <typename T>
+struct FailOrderAllocation
+{
+    using value_type = T;
+
+    FailOrderAllocation() = default;
+    template <typename U>
+    FailOrderAllocation(const FailOrderAllocation<U>&) noexcept {}
+
+    T* allocate(const std::size_t count)
+    {
+        if constexpr (std::same_as<T, itch::Order>) {
+            throw std::bad_alloc{};
+        }
+        else {
+            return std::allocator<T>{}.allocate(count);
+        }
+    }
+
+    void deallocate(T* allocation, const std::size_t count) noexcept
+    {
+        std::allocator<T>{}.deallocate(allocation, count);
+    }
+
+    template <typename U>
+    bool operator==(const FailOrderAllocation<U>&) const noexcept { return true; }
+};
+
+using MapBookWithFailingAllocations = itch::detail::MapBook<FailOrderAllocation>;
+using SortedVectorBookWithFailingAllocations = itch::detail::SortedVectorBook<FailOrderAllocation>;
+using PriceLadderBookWithFailingAllocations = itch::detail::PriceLadderBook<FailOrderAllocation>;
 
 template <typename Book>
 Book make_test_book()
@@ -501,6 +535,15 @@ TEST_CASE("The indexed ladder preserves FIFO order through index growth and slot
     CHECK(std::ranges::equal(indexed.find(fallback_price), map.find(fallback_price), {}, order_fields, order_fields));
     CHECK(indexed.best(itch::Side::BID) == map.best(itch::Side::BID));
     CHECK_FALSE(indexed.best(itch::Side::ASK).has_value());
+
+    auto& same_book{ indexed };
+    indexed = std::move(same_book);
+    CHECK(indexed.best(itch::Side::BID) == map.best(itch::Side::BID));
+
+    const itch::IndexedLadderOrderbook moved{ std::move(indexed) };
+    indexed.add({ 1, itch::Quantity{ 5 }, price, itch::Side::BID });
+    CHECK((indexed.best(itch::Side::BID) == itch::Quote{ price, 5 }));
+    CHECK(moved.best(itch::Side::BID) == map.best(itch::Side::BID));
 }
 
 TEMPLATE_TEST_CASE(
@@ -536,6 +579,35 @@ TEMPLATE_TEST_CASE(
 
     moved = std::move(assigned);
     moved.cancel(2, itch::Quantity{ 5 });
+    CHECK((moved.best(itch::Side::BID) == itch::Quote{ grid_price, 10 }));
+    CHECK((moved.best(itch::Side::ASK) == itch::Quote{ fallback_price, 15 }));
+
+    for (auto* source : { &copied, &assigned }) {
+        CHECK_FALSE(source->best(itch::Side::BID).has_value());
+        CHECK_FALSE(source->best(itch::Side::ASK).has_value());
+        CHECK(source->find(grid_price).empty());
+        CHECK(source->find(fallback_price).empty());
+        CHECK_NOTHROW(source->execute(1, itch::Quantity{ 1 }));
+        CHECK_NOTHROW(source->cancel(2, itch::Quantity{ 1 }));
+        CHECK_NOTHROW(source->remove(2));
+        CHECK_NOTHROW(source->replace(1, 2, itch::Quantity{ 1 }, fallback_price));
+
+        const TestType empty_copy{ *source };
+        CHECK_FALSE(empty_copy.best(itch::Side::BID).has_value());
+
+        const itch::Order new_order{ 1, itch::Quantity{ 40 }, itch::Price{ 4'999'900 }, itch::Side::BID };
+        if constexpr (std::same_as<TestType, itch::DenseIndexedLadderOrderbook>) {
+            CHECK_THROWS_AS(source->add(new_order), std::out_of_range);
+            *source = make_test_book<TestType>();
+        }
+
+        source->add(new_order);
+        CHECK((source->best(itch::Side::BID) == itch::Quote{ new_order.price, 40 }));
+        source->remove(new_order.id);
+        CHECK(source->find(new_order.price).empty());
+        CHECK_FALSE(source->best(itch::Side::BID).has_value());
+    }
+
     CHECK((moved.best(itch::Side::BID) == itch::Quote{ grid_price, 10 }));
     CHECK((moved.best(itch::Side::ASK) == itch::Quote{ fallback_price, 15 }));
 }

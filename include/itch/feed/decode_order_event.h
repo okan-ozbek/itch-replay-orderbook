@@ -6,7 +6,7 @@
 
 namespace itch {
 
-OrderEvent decode_order_event(const ByteBuffer payload);
+OrderEvent decode_order_event(ByteBuffer payload);
 
 } // namespace itch
 

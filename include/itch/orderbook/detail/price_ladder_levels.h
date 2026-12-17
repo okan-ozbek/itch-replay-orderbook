@@ -55,17 +55,16 @@ public:
 
     PriceLadderLevels()
     {
-        m_levels.reserve(slot_count);
-
-        for (std::size_t slot{}; slot < slot_count; ++slot) {
-            const Price price{ ladder_min_price.units + static_cast<std::uint32_t>(slot) * ladder_tick_size.units };
-            m_levels.emplace_back(price, Orders{});
-        }
+        initialize_grid();
     }
 
     std::pair<Iterator, bool> try_emplace(const Price price)
     {
         if (const auto slot{ slot_for(price) }) {
+            if (m_levels.empty()) [[unlikely]] {
+                initialize_grid();
+            }
+
             const bool created{ !occupied(*slot) };
 
             if (created) {
@@ -84,7 +83,7 @@ public:
     Iterator find(const Price price)
     {
         if (const auto slot{ slot_for(price) }) {
-            return occupied(*slot) ? Iterator{ &m_levels[*slot], m_fallback.end() } : end();
+            return !m_levels.empty() && occupied(*slot) ? Iterator{ &m_levels[*slot], m_fallback.end() } : end();
         }
 
         const auto level{ m_fallback.find(price) };
@@ -134,6 +133,21 @@ private:
     std::size_t m_occupied_count{};
     Fallback m_fallback;
 
+    void initialize_grid()
+    {
+        decltype(m_levels) grid{ m_levels.get_allocator() };
+        grid.reserve(slot_count);
+
+        for (std::size_t slot{}; slot < slot_count; ++slot) {
+            const Price price{ ladder_min_price.units + static_cast<std::uint32_t>(slot) * ladder_tick_size.units };
+            grid.emplace_back(price, Orders{});
+        }
+
+        m_levels.swap(grid);
+        m_occupancy.fill(0);
+        m_occupied_count = 0;
+    }
+
     static std::optional<std::size_t> slot_for(const Price price)
     {
         if (price < ladder_min_price || price > ladder_max_price) {
@@ -163,7 +177,7 @@ private:
     [[nodiscard]]
     const ValueType* best_ladder_level(const Side side) const
     {
-        if (m_occupied_count == 0) {
+        if (m_occupied_count == 0 || m_levels.empty()) {
             return nullptr;
         }
 

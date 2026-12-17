@@ -7,8 +7,10 @@
 
 namespace itch::detail {
 
-[[noreturn]] void throw_invalid_message_size(const char* name);
-[[noreturn]] void throw_unexpected_message_type(std::byte type, const char* name);
+[[noreturn]]
+void throw_invalid_message_size(const char* name);
+[[noreturn]]
+void throw_unexpected_message_type(std::byte type, const char* name);
 
 inline void validate_message(
     const ByteBuffer payload,

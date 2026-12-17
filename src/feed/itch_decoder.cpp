@@ -9,12 +9,14 @@ namespace itch {
 
 namespace detail {
 
-[[noreturn]] void throw_invalid_message_size(const char* name)
+[[noreturn]]
+void throw_invalid_message_size(const char* name)
 {
     throw std::runtime_error{ std::string{ "Invalid ITCH " } + name + " payload size" };
 }
 
-[[noreturn]] void throw_unexpected_message_type(const std::byte type, const char* name)
+[[noreturn]]
+void throw_unexpected_message_type(const std::byte type, const char* name)
 {
     throw std::runtime_error{
         std::string{ "Expected an ITCH " } + name + " (" + std::to_integer<char>(type) + ") message"

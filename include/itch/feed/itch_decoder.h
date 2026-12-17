@@ -51,7 +51,7 @@ inline constexpr std::byte cancel_order_type{ 'X' };
 namespace detail {
 
 template <typename UInt, std::size_t Width = sizeof(UInt)>
-inline UInt read_big_endian(const ByteBuffer payload, const std::size_t offset)
+UInt read_big_endian(const ByteBuffer payload, const std::size_t offset)
 {
     const auto bytes{ payload.subspan(offset, Width) };
     constexpr auto native_order{ std::endian::native };
@@ -103,21 +103,21 @@ inline StockLocate decode_stock_locate(const ByteBuffer payload)
     return detail::read_big_endian<StockLocate>(payload, locate_offset);
 }
 
-AddOrder decode_add_order(const ByteBuffer payload);
+AddOrder decode_add_order(ByteBuffer payload);
 
-OrderQuantityChange decode_execute_order(const ByteBuffer payload);
+OrderQuantityChange decode_execute_order(ByteBuffer payload);
 
-PricedExecution decode_execute_order_with_price(const ByteBuffer payload);
+PricedExecution decode_execute_order_with_price(ByteBuffer payload);
 
-OrderQuantityChange decode_cancel_order(const ByteBuffer payload);
+OrderQuantityChange decode_cancel_order(ByteBuffer payload);
 
-OrderReference decode_delete_order_reference(const ByteBuffer payload);
+OrderReference decode_delete_order_reference(ByteBuffer payload);
 
-OrderReplacement decode_replace_order(const ByteBuffer payload);
+OrderReplacement decode_replace_order(ByteBuffer payload);
 
-StockDirectoryEntry decode_stock_directory(const ByteBuffer payload);
+StockDirectoryEntry decode_stock_directory(ByteBuffer payload);
 
-void validate_system_event(const ByteBuffer payload);
+void validate_system_event(ByteBuffer payload);
 
 } // namespace itch
 

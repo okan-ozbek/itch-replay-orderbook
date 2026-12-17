@@ -39,7 +39,8 @@ struct CountingAllocator
     template <typename U>
     CountingAllocator(const CountingAllocator<U>&) noexcept {}
 
-    [[nodiscard]] T* allocate(const std::size_t count)
+    [[nodiscard]]
+    T* allocate(const std::size_t count)
     {
         auto* allocation{ std::allocator<T>{}.allocate(count) };
 

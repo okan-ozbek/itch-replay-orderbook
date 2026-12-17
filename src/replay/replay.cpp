@@ -4,7 +4,8 @@ namespace itch {
 
 namespace detail {
 
-[[noreturn]] void throw_unsupported_order_message(const std::byte type)
+[[noreturn]]
+void throw_unsupported_order_message(const std::byte type)
 {
     throw std::runtime_error{
         std::format("Unsupported ITCH message type in replay (0x{:02X})", std::to_integer<unsigned int>(type))
