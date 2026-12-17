@@ -60,7 +60,12 @@ template <typename PriceLevels, template <typename> typename Allocator = std::al
 class BasicOrderbook
 {
 public:
-    BasicOrderbook() = default;
+    BasicOrderbook()
+    {
+        // Use more buckets to reduce collisions on the order-reference lookup path.
+        m_table.max_load_factor(0.8f);
+    }
+
     BasicOrderbook(const BasicOrderbook&) = default;
     BasicOrderbook(BasicOrderbook&&) = default;
     BasicOrderbook& operator=(BasicOrderbook&&) = default;
