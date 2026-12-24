@@ -96,7 +96,7 @@ std::size_t measure_peak_heap_bytes(const std::span<const itch::OrderEvent> even
     return book_memory.peak_bytes;
 }
 
-template <typename Book, typename... Args>
+template <typename Book, bool ReadQuotes, typename... Args>
 void benchmark_book_updates(
     benchmark::State& state,
     const std::span<const itch::OrderEvent> events,
@@ -113,6 +113,13 @@ void benchmark_book_updates(
 
         for (const auto& event : events) {
             itch::apply_order_event(event, *book);
+
+            if constexpr (ReadQuotes) {
+                auto bid{ book->best(itch::Side::BID) };
+                auto ask{ book->best(itch::Side::ASK) };
+                benchmark::DoNotOptimize(bid);
+                benchmark::DoNotOptimize(ask);
+            }
         }
 
         benchmark::DoNotOptimize(*book);
@@ -122,15 +129,31 @@ void benchmark_book_updates(
     state.counters["peak_book_bytes"] = static_cast<double>(peak_book_bytes);
 }
 
-template <typename Book, typename CountingBook, typename... Args>
-void register_book_benchmark(const char* name, const std::span<const itch::OrderEvent> events, const Args&... args)
+template <typename Book, typename CountingBook, bool BenchmarkQuotes = false, typename... Args>
+void register_book_benchmark(
+    const std::string_view book_name,
+    const std::span<const itch::OrderEvent> events,
+    const Args&... args
+)
 {
     // Measure allocations in a separate replay so the timed book can use the standard allocator.
     const auto peak_book_bytes{ sizeof(Book) + measure_peak_heap_bytes<CountingBook>(events, args...) };
 
-    benchmark::RegisterBenchmark(name, benchmark_book_updates<Book, Args...>, events, peak_book_bytes, args...)
+    benchmark::RegisterBenchmark(
+        std::format("book_updates/{}", book_name), benchmark_book_updates<Book, false, Args...>,
+        events, peak_book_bytes, args...
+    )
         ->UseRealTime()
         ->Unit(benchmark::kMillisecond);
+
+    if constexpr (BenchmarkQuotes) {
+        benchmark::RegisterBenchmark(
+            std::format("book_updates_and_quotes/{}", book_name), benchmark_book_updates<Book, true, Args...>,
+            events, peak_book_bytes, args...
+        )
+            ->UseRealTime()
+            ->Unit(benchmark::kMillisecond);
+    }
 }
 
 } // namespace
@@ -173,23 +196,23 @@ int main(int argc, char* argv[])
         benchmark::AddCustomContext("ladder_max_price", std::to_string(itch::detail::ladder_max_price.units));
         benchmark::AddCustomContext("ladder_tick_size", std::to_string(itch::detail::ladder_tick_size.units));
 
-        register_book_benchmark<itch::Orderbook, itch::detail::MapBook<CountingAllocator>>(
-            "book_updates/map",
+        register_book_benchmark<itch::Orderbook, itch::detail::MapBook<CountingAllocator>, true>(
+            "map",
             std::span{ events }
         );
 
         register_book_benchmark<itch::SortedVectorOrderbook, itch::detail::SortedVectorBook<CountingAllocator>>(
-            "book_updates/sorted-vector",
+            "sorted-vector",
             std::span{ events }
         );
 
         register_book_benchmark<itch::PriceLadderOrderbook, itch::detail::PriceLadderBook<CountingAllocator>>(
-            "book_updates/price-ladder",
+            "price-ladder",
             std::span{ events }
         );
 
-        register_book_benchmark<itch::IndexedLadderOrderbook, itch::detail::IndexedLadderBook<CountingAllocator>>(
-            "book_updates/indexed-ladder",
+        register_book_benchmark<itch::IndexedLadderOrderbook, itch::detail::IndexedLadderBook<CountingAllocator>, true>(
+            "indexed-ladder",
             std::span{ events }
         );
 
@@ -197,7 +220,7 @@ int main(int argc, char* argv[])
         register_book_benchmark<
             itch::DenseIndexedLadderOrderbook,
             itch::detail::IndexedLadderBook<CountingAllocator, CountingDenseIndex>
-        >("book_updates/indexed-ladder-dense", std::span{ dense_events }, dense_reference_count);
+        >("indexed-ladder-dense", std::span{ dense_events }, dense_reference_count);
 
         const auto benchmarks_run{ benchmark::RunSpecifiedBenchmarks() };
         benchmark::Shutdown();
