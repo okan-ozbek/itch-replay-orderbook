@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="372" viewBox="0 0 900 372"
+     role="img" aria-labelledby="title description">
+  <title id="title">AAPL execute-path cache refill samples</title>
+  <desc id="description">Of 7,093 L1 demand refill samples inside reduce(), 1,793 (25.3%) landed in hash index
+    lookup, 1,651 (23.3%) in resting-order slot access and quantity update, 1,531 (21.6%) in hash erase and
+    backward shifts, 1,067 (15.0%) in empty-level removal and returns, 838 (11.8%) in FIFO unlink and slot
+    recycling, and 213 (3.0%) in price-level aggregate update.</desc>
+  <rect width="900" height="372" rx="8" fill="#ffffff"/>
+  <g font-family="Arial, system-ui, sans-serif" fill="#172337">
+    <text x="34" y="39" font-size="24" font-weight="700">AAPL execute-path cache refill samples</text>
+    <text x="34" y="64" font-size="14" fill="#536579">Share of 7,093 L1 demand refill samples inside reduce()</text>
+
+    <path d="M462.67 88V332 M609.33 88V332 M756 88V332" stroke="#dde4ec"/>
+    <path d="M316 88V332H756" fill="none" stroke="#a5b1bf"/>
+    <g font-size="13" text-anchor="middle" fill="#536579">
+      <text x="316" y="354">0%</text>
+      <text x="462.67" y="354">10%</text>
+      <text x="609.33" y="354">20%</text>
+      <text x="756" y="354">30%</text>
+    </g>
+
+    <g font-size="16">
+      <text x="34" y="116">Hash index lookup</text>
+      <text x="34" y="156">Resting-order slot and quantity</text>
+      <text x="34" y="196">Hash erase and backward shifts</text>
+      <text x="34" y="236">Empty-level removal and returns</text>
+      <text x="34" y="276">FIFO unlink and slot recycling</text>
+      <text x="34" y="316">Price-level aggregate update</text>
+    </g>
+    <g fill="#1C698D">
+      <rect x="316" y="102" width="370.75" height="18" rx="2"/>
+      <rect x="316" y="142" width="341.39" height="18" rx="2"/>
+      <rect x="316" y="182" width="316.58" height="18" rx="2"/>
+    </g>
+    <g fill="#8BA1B7">
+      <rect x="316" y="222" width="220.63" height="18" rx="2"/>
+      <rect x="316" y="262" width="173.28" height="18" rx="2"/>
+      <rect x="316" y="302" width="44.04" height="18" rx="2"/>
+    </g>
+    <g font-size="15" font-weight="700">
+      <text x="697.75" y="116">25.3% <tspan fill="#536579" font-weight="400">· 1,793</tspan></text>
+      <text x="668.39" y="156">23.3% <tspan fill="#536579" font-weight="400">· 1,651</tspan></text>
+      <text x="643.58" y="196">21.6% <tspan fill="#536579" font-weight="400">· 1,531</tspan></text>
+      <text x="547.63" y="236">15.0% <tspan fill="#536579" font-weight="400">· 1,067</tspan></text>
+      <text x="500.28" y="276">11.8% <tspan fill="#536579" font-weight="400">· 838</tspan></text>
+      <text x="371.04" y="316">3.0% <tspan fill="#536579" font-weight="400">· 213</tspan></text>
+    </g>
+  </g>
+</svg>
