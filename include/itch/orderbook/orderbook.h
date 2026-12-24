@@ -207,7 +207,9 @@ private:
             levels->try_emplace(order.price).first->second.push_back(order);
         } catch (...) {
             m_table.erase(indexed);
+
             const auto level{ levels->find(order.price) };
+
             if (level != levels->end() && level->second.empty()) {
                 levels->erase(level);
             }

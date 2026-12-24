@@ -1,13 +1,11 @@
 #ifndef ITCH_REPLAY_ORDERBOOK_PRICE_LADDER_LEVELS_H
 #define ITCH_REPLAY_ORDERBOOK_PRICE_LADDER_LEVELS_H
 
-#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -30,9 +28,13 @@ class PriceLadderLevels
 {
     using Fallback = MapLevels<Orders, Allocator>;
     using Word = std::uint64_t;
+
     static constexpr std::size_t bits_per_word{ 64 };
     static constexpr std::size_t slot_count{ (ladder_max_price.units - ladder_min_price.units) / ladder_tick_size.units + 1 };
     static constexpr std::size_t word_count{ (slot_count + bits_per_word - 1) / bits_per_word };
+    static constexpr std::size_t summary_word_count{ (word_count + bits_per_word - 1) / bits_per_word };
+
+    static_assert(summary_word_count <= bits_per_word);
 
 public:
     using ValueType = Fallback::value_type;
@@ -65,11 +67,19 @@ public:
                 initialize_grid();
             }
 
-            const bool created{ !occupied(*slot) };
+            const auto word_index{ *slot / bits_per_word };
+            auto& word{ m_occupancy[word_index] };
+            const auto mask{ mask_for(*slot) };
+            const bool created{ (word & mask) == 0 };
 
             if (created) {
-                m_occupancy[*slot / bits_per_word] |= mask_for(*slot);
-                ++m_occupied_count;
+                if (word == 0) {
+                    const auto summary_index{ word_index / bits_per_word };
+                    m_summary[summary_index] |= mask_for(word_index);
+                    m_nonempty_summary_words |= mask_for(summary_index);
+                }
+
+                word |= mask;
             }
 
             return { { &m_levels[*slot], m_fallback.end() }, created };
@@ -106,8 +116,22 @@ public:
         const auto slot{ static_cast<std::size_t>(level.level - m_levels.data()) };
 
         level->second = Orders{};
-        m_occupancy[slot / bits_per_word] &= ~mask_for(slot);
-        --m_occupied_count;
+
+        const auto word_index{ slot / bits_per_word };
+        auto& word{ m_occupancy[word_index] };
+        
+        word &= ~mask_for(slot);
+
+        if (word == 0) {
+            const auto summary_index{ word_index / bits_per_word };
+            auto& summary{ m_summary[summary_index] };
+
+            summary &= ~mask_for(word_index);
+
+            if (summary == 0) {
+                m_nonempty_summary_words &= ~mask_for(summary_index);
+            }
+        }
     }
 
     const ValueType* best_level(const Side side) const
@@ -130,12 +154,15 @@ public:
 private:
     std::vector<ValueType, Allocator<ValueType>> m_levels;
     std::array<Word, word_count> m_occupancy{};
-    std::size_t m_occupied_count{};
+    // Each summary bit represents a nonempty word in the bitmap below it.
+    std::array<Word, summary_word_count> m_summary{};
+    Word m_nonempty_summary_words{};
     Fallback m_fallback;
 
     void initialize_grid()
     {
         decltype(m_levels) grid{ m_levels.get_allocator() };
+
         grid.reserve(slot_count);
 
         for (std::size_t slot{}; slot < slot_count; ++slot) {
@@ -145,7 +172,8 @@ private:
 
         m_levels.swap(grid);
         m_occupancy.fill(0);
-        m_occupied_count = 0;
+        m_summary.fill(0);
+        m_nonempty_summary_words = 0;
     }
 
     static std::optional<std::size_t> slot_for(const Price price)
@@ -177,23 +205,20 @@ private:
     [[nodiscard]]
     const ValueType* best_ladder_level(const Side side) const
     {
-        if (m_occupied_count == 0 || m_levels.empty()) {
+        if (m_nonempty_summary_words == 0 || m_levels.empty()) {
             return nullptr;
         }
 
-        const auto nonzero = [](const Word word) { return word != 0; };
+        const auto best_bit = [side](const Word word) {
+            return side == Side::BID
+                ? bits_per_word - 1 - static_cast<std::size_t>(std::countl_zero(word))
+                : static_cast<std::size_t>(std::countr_zero(word));
+        };
 
-        if (side == Side::BID) {
-            const auto word{ std::find_if(m_occupancy.rbegin(), m_occupancy.rend(), nonzero) };
-            const auto index{ static_cast<std::size_t>(std::prev(word.base()) - m_occupancy.begin()) };
-            const auto bit{ bits_per_word - 1 - static_cast<std::size_t>(std::countl_zero(*word)) };
-            return &m_levels[index * bits_per_word + bit];
-        }
-
-        const auto word{ std::find_if(m_occupancy.begin(), m_occupancy.end(), nonzero) };
-        const auto index{ static_cast<std::size_t>(word - m_occupancy.begin()) };
-        const auto bit{ static_cast<std::size_t>(std::countr_zero(*word)) };
-        return &m_levels[index * bits_per_word + bit];
+        const auto summary_index{ best_bit(m_nonempty_summary_words) };
+        const auto word_index{ summary_index * bits_per_word + best_bit(m_summary[summary_index]) };
+        const auto slot{ word_index * bits_per_word + best_bit(m_occupancy[word_index]) };
+        return &m_levels[slot];
     }
 };
 

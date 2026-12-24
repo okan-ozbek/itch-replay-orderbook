@@ -478,7 +478,9 @@ TEST_CASE("All books agree after every order event", "[Orderbook]")
 
 TEST_CASE("The price ladder keeps the best quotes across bitmap words and its ordered fallback", "[Orderbook]")
 {
-    constexpr std::array<itch::OrderEvent, 18> events{
+    constexpr itch::Price last_before_summary_boundary{ 409'500 };
+    constexpr itch::Price first_after_summary_boundary{ 409'600 };
+    constexpr std::array<itch::OrderEvent, 26> events{
         itch::Order{ 1, itch::Quantity{ 50 }, itch::Price{ 0 }, itch::Side::BID },
         itch::Order{ 2, itch::Quantity{ 60 }, itch::Price{ 6300 }, itch::Side::BID },
         itch::Order{ 3, itch::Quantity{ 70 }, itch::Price{ 6400 }, itch::Side::BID },
@@ -488,6 +490,14 @@ TEST_CASE("The price ladder keeps the best quotes across bitmap words and its or
         itch::Order{ 7, itch::Quantity{ 45 }, itch::Price{ 13000 }, itch::Side::ASK },
         itch::Order{ 8, itch::Quantity{ 55 }, itch::Price{ 5'000'000 }, itch::Side::ASK },
         itch::Order{ 9, itch::Quantity{ 65 }, itch::Price{ 5'000'100 }, itch::Side::ASK },
+        itch::Order{ 11, itch::Quantity{ 10 }, last_before_summary_boundary, itch::Side::BID },
+        itch::Order{ 12, itch::Quantity{ 20 }, first_after_summary_boundary, itch::Side::BID },
+        itch::Order{ 13, itch::Quantity{ 30 }, itch::Price{ 409'700 }, itch::Side::BID },
+        itch::OrderDeleted{ 13 },
+        itch::OrderDeleted{ 12 },
+        itch::Order{ 14, itch::Quantity{ 40 }, first_after_summary_boundary, itch::Side::BID },
+        itch::OrderDeleted{ 11 },
+        itch::OrderDeleted{ 14 },
         itch::OrderDeleted{ 5 },
         itch::OrderDeleted{ 4 },
         itch::OrderReplacement{ 3, 10, itch::Quantity{ 25 }, itch::Price{ 6450 } },
@@ -501,14 +511,18 @@ TEST_CASE("The price ladder keeps the best quotes across bitmap words and its or
 
     itch::Orderbook map;
     itch::PriceLadderOrderbook ladder;
+    itch::IndexedLadderOrderbook indexed_ladder;
 
     for (std::size_t index{}; index < events.size(); ++index) {
         CAPTURE(index);
         itch::apply_order_event(events[index], map);
         itch::apply_order_event(events[index], ladder);
+        itch::apply_order_event(events[index], indexed_ladder);
 
         CHECK(ladder.best(itch::Side::BID) == map.best(itch::Side::BID));
         CHECK(ladder.best(itch::Side::ASK) == map.best(itch::Side::ASK));
+        CHECK(indexed_ladder.best(itch::Side::BID) == map.best(itch::Side::BID));
+        CHECK(indexed_ladder.best(itch::Side::ASK) == map.best(itch::Side::ASK));
     }
 
     CHECK((ladder.best(itch::Side::BID) == itch::Quote{ itch::Price{ 0 }, 50 }));
