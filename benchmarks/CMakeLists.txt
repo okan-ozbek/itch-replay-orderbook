@@ -11,9 +11,11 @@ FETCHCONTENT_MAKEAVAILABLE(GoogleBenchmark)
 
 ADD_EXECUTABLE(itch_replay_bench book_updates.cpp)
 TARGET_LINK_LIBRARIES(itch_replay_bench PRIVATE itch_core benchmark::benchmark)
+itch_enable_warnings(itch_replay_bench)
 
 ADD_EXECUTABLE(itch_replay_latency book_latency.cpp)
 TARGET_LINK_LIBRARIES(itch_replay_latency PRIVATE itch_core benchmark::benchmark)
+itch_enable_warnings(itch_replay_latency)
 
 IF(NOT DEFINED CMAKE_RUNTIME_OUTPUT_DIRECTORY)
     SET_TARGET_PROPERTIES(itch_replay_bench itch_replay_latency PROPERTIES
