@@ -184,7 +184,7 @@ public:
     {
         std::vector<std::byte> bytes;
         FrameBlockRead read{};
-        std::exception_ptr error;
+        std::exception_ptr error{};
     };
 
     ReadAheadBlocks(std::istream& input, std::size_t storage_size);
