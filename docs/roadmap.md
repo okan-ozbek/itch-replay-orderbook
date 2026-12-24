@@ -40,7 +40,7 @@ The `book_updates_and_quotes` cases call `best()` for both sides after every upd
 python benchmarks/plot_latency.py data/itch/aapl-latency.csv data/itch/aapl-latency-counts.csv data/itch
 ```
 
-The collector times one in eight updates across five passes while applying every event. Dense references are precomputed before sampling. On x86-64 it uses RDTSCP and an invariant timestamp counter. The CSV includes an empty timing measurement for reference.
+The collector times one in eight updates across five passes while applying every event. It reports nearest-rank P50, P99, P99.9, and P99.99 from the measured samples. Dense references are precomputed before sampling. On x86-64 it uses RDTSCP and an invariant timestamp counter. The CSV includes the empty timing measurement and sample count for each percentile.
 
 ## Compare the frame readers
 

@@ -97,12 +97,14 @@ void print_percentiles(
         throw std::runtime_error{ "No latency samples collected" };
     }
 
-    for (std::size_t permille{ 0 }; permille <= 1000; permille += 10) {
-        // Nearest rank, with the observed minimum at p0 and maximum at p100.
-        const auto rank{ (permille * samples.size() + 999) / 1000 };
-        const auto ticks{ samples[std::max(rank, std::size_t{ 1 }) - 1] };
+    constexpr std::uint64_t basis_points_per_unit{ 10'000 };
+    constexpr std::uint64_t percentiles[]{ 5'000, 9'900, 9'990, 9'999 };
+    for (const auto percentile : percentiles) {
+        // Nearest rank in hundredths of a percent, rounded up to a sample index.
+        const auto rank{ (percentile * samples.size() + basis_points_per_unit - 1) / basis_points_per_unit };
+        const auto ticks{ samples[static_cast<std::size_t>(rank - 1)] };
 
-        std::cout << std::format("{},{:.1f},{:.2f},{}\n", name, permille / 10.0, ticks * tick_ns, samples.size());
+        std::cout << std::format("{},{:.2f},{:.2f},{}\n", name, percentile / 100.0, ticks * tick_ns, samples.size());
     }
 }
 

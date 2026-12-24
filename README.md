@@ -2,7 +2,7 @@
 
 A C++23 tool that replays a Nasdaq TotalView-ITCH 5.0 capture, rebuilds one symbol's displayed order book, and reports the best bid and ask at chosen times.
 
-The streaming indexed ladder replayed AAPL from the 8.25 GB Nasdaq capture in **857 ms** with a warm file cache. In the book-update benchmark, it applied **37.22 million predecoded updates/s** using the original order references.
+The original streaming indexed ladder replayed AAPL from the 8.25 GB Nasdaq capture in **857 ms** with a warm file cache. With the summary bitmap, the streaming book applies **43.02 million predecoded updates/s**, or **38.56 million updates/s** when reading the best bid and ask after every update.
 
 ## Architecture
 
@@ -14,15 +14,26 @@ In the original file-reader benchmark, double-buffered read-ahead cut warm-cache
 
 ## AAPL benchmarks
 
-The full-file replay times are medians of five alternating warm-cache runs with `--reader read-ahead`. Streaming applied updates as it read the capture. Dense replay took **970 ms**, **13% longer** than streaming, with event buffering and reference remapping included.
+### Streaming indexed ladder with the summary bitmap
+
+| Workload | Before, linear bitmap scan | After, summary bitmap with top word |
+| --- | ---: | ---: |
+| Update only | 22.76 ns/update · 43.94M updates/s | 23.25 ns/update · 43.02M updates/s |
+| Update plus best bid and ask | 101.94 ns/update · 9.81M updates/s | **25.93 ns/update · 38.56M updates/s** |
+
+Both builds used the same 1,512,179 predecoded AAPL events with original order references. Results are medians of five interleaved Release runs per build pinned to the same logical CPU. Nanoseconds per update are calculated from throughput.
+
+The top word lets `best()` jump directly to the summary word for the best in-grid price. In a separate AAPL comparison, the top-word build took **26.12 ns/update** with both quote reads, compared with **28.62 ns/update** scanning up to 13 summary words. We kept the top word for **9.6% higher throughput** in that workload at a cost of 16 bytes per book.
 
 ### Offline dense-reference experiment
 
+The original full-file replay comparison predates the summary bitmap. The times are medians of five alternating warm-cache runs with `--reader read-ahead`. Streaming applied updates as it read the capture. Dense replay took **970 ms**, **13% longer** than streaming, with event buffering and reference remapping included.
+
 The dense indexed ladder applied **83.94 million updates/s** to predecoded AAPL events whose order references had already been remapped to array indices. The timed loop measures book updates only. File reads, decoding, reference remapping, and book construction happen outside the timed loop.
 
-With preprocessing complete, the dense book applied updates **2.26× as fast** as the current indexed ladder using original references at 37.22M updates/s and **2.43× as fast** as the previous indexed ladder at 34.49M updates/s.
+In that experiment, the dense book applied updates **2.26× as fast** as the original-reference indexed ladder at 37.22M updates/s and **2.43× as fast** as the earlier indexed ladder at 34.49M updates/s.
 
-![Full-file AAPL replay takes 857 ms in streaming mode and 970 ms in dense mode. With predecoded events, the indexed ladder applies 37.22 million updates per second using original references and 83.94 million after dense reference remapping.](docs/benchmarks/aapl-throughput-and-replay.svg)
+![Original AAPL replay took 857 ms streaming and 970 ms in dense mode. In a later paired benchmark, the summary bitmap changed update-only throughput from 43.94M to 43.02M updates/s and update-plus-quote throughput from 9.81M to 38.56M updates/s.](docs/benchmarks/aapl-throughput-and-replay.svg)
 
 ## Book implementations
 
@@ -34,16 +45,17 @@ With preprocessing complete, the dense book applied updates **2.26× as fast** a
 | **Indexed ladder** | A flat index finds original order references. Resting orders cache their price level, and slot links preserve FIFO order. | 37.22M | 4.80 MiB |
 | **Indexed ladder with dense references** | Offline preprocessing assigns array indices to order references for direct slot lookup in the same book. | 83.94M | 6.84 MiB |
 
-Median of five single-threaded Release runs on a Ryzen 9 9950X with GCC 13.1. Timed runs use predecoded AAPL updates and exclude reference remapping. Peak memory covers the book and its live allocations.
+These update-only results predate the summary bitmap. They are medians of five single-threaded Release runs on a Ryzen 9 9950X with GCC 13.1. Timed runs use predecoded AAPL updates and exclude reference remapping. Peak memory covers the book and its live allocations.
 
-## Latency per order update
-![Latency distribution for all five book configurations, including the dense indexed ladder. Sample counts are grouped in 20 ns bands.](docs/benchmarks/aapl-latency-distribution.svg)
+## AAPL order-update latency
 
-The curves connect measured 20 ns bins up to 400 ns. The bars use the full sample.
+![AAPL order-update latency distribution for all five book configurations. Sample counts are grouped in 20 ns bands.](docs/benchmarks/aapl-latency-distribution.svg)
 
-![Grouped latency bars for the minimum, p50, p95, p99 and maximum. The dense indexed ladder measured 30 ns at p50 and 50 ns at p99, versus 40 ns and 100 ns with original references.](docs/benchmarks/aapl-latency-quantiles.svg)
+The curves connect measured 20 ns bins up to 400 ns. The percentile bars use the full sample, including the tail beyond 400 ns.
 
-Both charts use about 945,000 timings per book. Dense IDs are prepared before timing. Max is the slowest sample. Timings include a **20 ns median** timer cost, measured separately. [Update counts CSV](docs/benchmarks/aapl-latency-counts.csv) · [Percentiles CSV](docs/benchmarks/aapl-latency.csv)
+![AAPL order-update P50, P99, P99.9, and P99.99 for all five book configurations on a logarithmic scale.](docs/benchmarks/aapl-latency-quantiles.svg)
+
+Both charts use 945,115 timings per book from a Release run pinned to one logical CPU. Dense IDs are prepared before timing. Timings include a **20 ns median** timer cost, measured separately. [Update counts CSV](docs/benchmarks/aapl-latency-counts.csv) · [Percentiles CSV](docs/benchmarks/aapl-latency.csv)
 
 ## Try it
 

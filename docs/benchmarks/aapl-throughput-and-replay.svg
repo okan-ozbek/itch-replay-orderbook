@@ -1,17 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="308" viewBox="0 0 900 308"
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="512" viewBox="0 0 900 512"
      role="img" aria-labelledby="title description">
   <title id="title">AAPL book throughput and full-file replay</title>
-  <desc id="description">After preprocessing, the dense indexed ladder applies 83.94 million updates per
-    second, versus 37.22 million with original references and 34.49 million for the previous indexed ladder.
-    Full-file replay takes 970 milliseconds in dense mode and 857 milliseconds with original references.</desc>
-  <rect width="900" height="308" rx="8" fill="#ffffff"/>
+  <desc id="description">In the original benchmarks before the summary bitmap, the dense indexed ladder applied
+    83.94 million preprocessed updates per second, versus 37.22 million with original references and 34.49 million
+    for the earlier indexed ladder. Full-file replay took 970 milliseconds in dense mode and 857 milliseconds in
+    streaming mode. In a later paired benchmark, the summary bitmap moved update-only throughput from 43.94 to
+    43.02 million updates per second and update-plus-quote throughput from 9.81 to 38.56 million updates per second.</desc>
+  <rect width="900" height="512" rx="8" fill="#ffffff"/>
   <g font-family="Arial, system-ui, sans-serif" fill="#172337">
     <text x="34" y="39" font-size="24" font-weight="700">AAPL book throughput and replay</text>
     <text x="34" y="64" font-size="14" fill="#536579">1.51 million selected updates from an 8.25 GB capture</text>
 
     <path d="M450 92V275" stroke="#dde4ec"/>
-    <text x="34" y="108" font-size="18" font-weight="700">Book update throughput</text>
-    <text x="478" y="108" font-size="18" font-weight="700">Full-file replay time</text>
+    <text x="34" y="108" font-size="18" font-weight="700">Original book update throughput</text>
+    <text x="478" y="108" font-size="18" font-weight="700">Original full-file replay time</text>
     <g font-size="13" fill="#536579">
       <text x="34" y="130">Millions of updates/s, after preprocessing</text>
       <text x="478" y="130">Milliseconds, including preprocessing</text>
@@ -40,6 +42,33 @@
     <g font-size="15" font-weight="700">
       <text x="34" y="281">2.43× the previous indexed-ladder rate</text>
       <text x="478" y="281">13% longer with dense references</text>
+    </g>
+
+    <path d="M34 305H866" stroke="#dde4ec"/>
+    <text x="34" y="335" font-size="18" font-weight="700">Streaming indexed ladder with the summary bitmap</text>
+    <text x="34" y="357" font-size="13" fill="#536579">Millions of predecoded updates/s from pinned Release runs</text>
+
+    <g font-size="13">
+      <rect x="34" y="372" width="14" height="12" rx="2" fill="#9BA9BA"/>
+      <text x="55" y="382">Before · linear bitmap scan</text>
+      <rect x="246" y="372" width="14" height="12" rx="2" fill="#1C698D"/>
+      <text x="267" y="382">After · summary bitmap with top word</text>
+    </g>
+
+    <path d="M196 397V487" stroke="#a5b1bf"/>
+    <g font-size="14">
+      <text x="34" y="422">Update only</text>
+      <text x="34" y="474">Update + bid and ask</text>
+    </g>
+    <rect x="196" y="402" width="527.28" height="14" rx="2" fill="#9BA9BA"/>
+    <rect x="196" y="420" width="516.24" height="14" rx="2" fill="#1C698D"/>
+    <rect x="196" y="454" width="117.72" height="14" rx="2" fill="#9BA9BA"/>
+    <rect x="196" y="472" width="462.72" height="14" rx="2" fill="#1C698D"/>
+    <g font-size="14" font-weight="700">
+      <text x="732" y="414">43.94</text>
+      <text x="721" y="432">43.02</text>
+      <text x="323" y="466">9.81</text>
+      <text x="668" y="484">38.56</text>
     </g>
   </g>
 </svg>
