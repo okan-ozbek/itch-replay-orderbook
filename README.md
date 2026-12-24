@@ -2,7 +2,7 @@
 
 A C++23 tool that replays a Nasdaq TotalView-ITCH 5.0 capture, rebuilds one symbol's displayed order book, and reports the best bid and ask at chosen times.
 
-Dense order references sustained **83.94 million book updates/s** after preprocessing. On a fresh pass through the same AAPL capture, streaming replay finished in **857 ms** and dense replay in **970 ms**.
+The streaming indexed ladder replayed AAPL from the 8.25 GB Nasdaq capture in **857 ms** with a warm file cache. In the book-update benchmark, it applied **37.22 million predecoded updates/s** using the original order references.
 
 ## Architecture
 
@@ -12,20 +12,27 @@ One thread applies updates in feed order using exact integer prices. Replay star
 
 In the original file-reader benchmark, double-buffered read-ahead cut warm-cache AAPL replay of the 8.25 GB capture from **1.21 s to 0.67 s**.
 
-## AAPL benchmark
-![AAPL benchmark. Dense references achieve 83.94 million book updates per second after preprocessing. Full-file replay takes 970 ms with dense references and 857 ms with original references.](docs/benchmarks/aapl-throughput-and-replay.svg)
+## AAPL benchmarks
 
-With IDs already remapped, the dense book applied updates **2.43× as fast** as the previous indexed ladder at 34.49M updates/s and **2.26× as fast** as the current raw-reference book at 37.22M updates/s. Full-file dense replay took **13% longer** with buffering and remapping included. The file figures are medians of five alternating warm-cache runs with `--reader read-ahead`.
+The full-file replay times are medians of five alternating warm-cache runs with `--reader read-ahead`. Streaming applied updates as it read the capture. Dense replay took **970 ms**, **13% longer** than streaming, with event buffering and reference remapping included.
+
+### Offline dense-reference experiment
+
+The dense indexed ladder applied **83.94 million updates/s** to predecoded AAPL events whose order references had already been remapped to array indices. The timed loop measures book updates only. File reads, decoding, reference remapping, and book construction happen outside the timed loop.
+
+With preprocessing complete, the dense book applied updates **2.26× as fast** as the current indexed ladder using original references at 37.22M updates/s and **2.43× as fast** as the previous indexed ladder at 34.49M updates/s.
+
+![Full-file AAPL replay takes 857 ms in streaming mode and 970 ms in dense mode. With predecoded events, the indexed ladder applies 37.22 million updates per second using original references and 83.94 million after dense reference remapping.](docs/benchmarks/aapl-throughput-and-replay.svg)
 
 ## Book implementations
 
-| Book | Why it exists | Updates/s | Peak book memory |
+| Book | Why it exists | Predecoded updates/s | Peak book memory |
 | --- | --- | ---: | ---: |
 | **Map** | Ordered price levels make a straightforward reference book. | 13.01M | 2.55 MiB |
 | **Sorted vector** | Tests whether contiguous storage pays off. Adding and removing levels shifts entries. | 5.70M | 2.56 MiB |
 | **Price ladder** | Looks up common prices directly and finds occupied levels with a bitmap. A map handles prices outside the grid. | 19.90M | 5.29 MiB |
 | **Indexed ladder** | A flat index finds original order references. Resting orders cache their price level, and slot links preserve FIFO order. | 37.22M | 4.80 MiB |
-| **Indexed ladder with dense references** | Preprocessing assigns array indices to order references for direct slot lookup in the same book. | **83.94M** | 6.84 MiB |
+| **Indexed ladder with dense references** | Offline preprocessing assigns array indices to order references for direct slot lookup in the same book. | 83.94M | 6.84 MiB |
 
 Median of five single-threaded Release runs on a Ryzen 9 9950X with GCC 13.1. Timed runs use predecoded AAPL updates and exclude reference remapping. Peak memory covers the book and its live allocations.
 
@@ -59,6 +66,6 @@ For a real session, extract [Nasdaq's Dec. 30 capture](https://emi.nasdaq.com/IT
 ./build/itch_replay data/itch/12302019.NASDAQ_ITCH50 AAPL --book indexed-ladder --at 10:00 --at 12:00
 ```
 
-Use `--book indexed-ladder-dense` to buffer the selected symbol's updates and remap its order references before applying them. The book-update benchmark times the resulting array lookups after preprocessing. The streaming `indexed-ladder` option applies each update as it is read.
+To replay the capture in dense mode, use `--book indexed-ladder-dense`. This mode buffers the selected symbol's updates and remaps its order references before applying them.
 
 [Reproduce the benchmarks](docs/roadmap.md)
