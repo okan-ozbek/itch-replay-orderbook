@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -597,6 +598,106 @@ TEST_CASE("Streaming symbol replay reports invalid input", "[Replay]")
     }
 }
 
+TEST_CASE("Replay counts each update to an unknown order in the selected symbol", "[Replay]")
+{
+    constexpr itch::StockLocate alpha{ 1 };
+    constexpr itch::StockLocate beta{ 2 };
+    auto add{ make_add_order_payload() };
+    auto execute{ make_execute_order_payload() };
+    auto priced_execute{ make_priced_execution_payload() };
+    auto replace{ make_replace_order_payload() };
+    std::array<std::byte, 23> cancel{ std::byte{ 'X' } };
+    std::array<std::byte, 19> remove{ std::byte{ 'D' } };
+    constexpr std::size_t reference_offset{ 11 };
+    std::ranges::copy(order_reference_bytes, cancel.begin() + reference_offset);
+    std::ranges::copy(order_reference_bytes, remove.begin() + reference_offset);
+    cancel.back() = std::byte{ 10 };
+    set_stock_locate(add, alpha);
+    set_stock_locate(execute, alpha);
+    set_stock_locate(priced_execute, alpha);
+    set_stock_locate(replace, alpha);
+    set_stock_locate(cancel, alpha);
+    set_stock_locate(remove, alpha);
+    auto beta_execute{ execute };
+    set_stock_locate(beta_execute, beta);
+
+    std::vector<std::byte> frames;
+    append_frame(frames, make_stock_directory_payload(alpha, "ALPHA"));
+    append_frame(frames, make_stock_directory_payload(beta, "BETA"));
+    for (const itch::ByteBuffer payload : std::array<itch::ByteBuffer, 6>{
+        execute, priced_execute, cancel, remove, replace, beta_execute
+    }) {
+        append_frame(frames, payload);
+    }
+    append_frame(frames, add);
+    append_frame(frames, execute);
+
+    const auto check_result = [](const auto& result, const itch::ReplayDiagnostics& diagnostics) {
+        CHECK(diagnostics.unknown_order_references == 5);
+        CHECK((result.book.best(itch::Side::BID) == itch::Quote{ itch::Price{ 999900 }, 70 }));
+    };
+    const auto check_streaming = [&](auto book) {
+        itch::ReplayDiagnostics diagnostics;
+        auto input{ frame_stream(frames) };
+        const auto result{
+            itch::replay_symbol(input, "ALPHA", {}, itch::FrameReader::PER_FRAME, std::move(book), &diagnostics)
+        };
+        check_result(result, diagnostics);
+    };
+    check_streaming(itch::Orderbook{});
+    check_streaming(itch::IndexedLadderOrderbook{});
+
+    itch::ReplayDiagnostics diagnostics;
+    auto input{ frame_stream(frames) };
+    const auto dense{ itch::replay_dense_symbol(input, "ALPHA", {}, itch::FrameReader::PER_FRAME, {}, &diagnostics) };
+    check_result(dense, diagnostics);
+
+    itch::SymbolOrderbooks books;
+    itch::replay(frames, books, &diagnostics);
+    CHECK(diagnostics.unknown_order_references == 6);
+}
+
+TEST_CASE("Replay reports both session-end signals and accepts EOF between frames", "[Replay]")
+{
+    constexpr itch::StockLocate locate{ 1 };
+    auto order{ make_add_order_payload() };
+    set_stock_locate(order, locate);
+
+    for (const bool session_marker : { false, true }) {
+        for (const bool itch_end : { false, true }) {
+            CAPTURE(session_marker, itch_end);
+            std::vector<std::byte> frames;
+            append_frame(frames, make_stock_directory_payload(locate, "ALPHA"));
+            append_frame(frames, order);
+
+            std::array<std::byte, 12> system_event{ std::byte{ 'S' } };
+            system_event.back() = itch_end ? std::byte{ 'C' } : std::byte{ 'E' };
+            append_frame(frames, system_event);
+            if (session_marker) {
+                frames.insert(frames.end(), { std::byte{}, std::byte{} });
+            }
+
+            for (const auto reader : { itch::FrameReader::PER_FRAME, itch::FrameReader::BLOCK, itch::FrameReader::READ_AHEAD }) {
+                CAPTURE(reader);
+                auto input{ frame_stream(frames) };
+                itch::ReplayDiagnostics diagnostics;
+                const auto result{ itch::replay_symbol(input, "ALPHA", {}, reader, itch::Orderbook{}, &diagnostics) };
+                CHECK(diagnostics.unknown_order_references == 0);
+                CHECK(diagnostics.session_end_marker_seen == session_marker);
+                CHECK(diagnostics.itch_end_of_messages_seen == itch_end);
+                CHECK((result.book.best(itch::Side::BID) == itch::Quote{ itch::Price{ 999900 }, 100 }));
+
+                auto dense_input{ frame_stream(frames) };
+                const auto dense{ itch::replay_dense_symbol(dense_input, "ALPHA", {}, reader, {}, &diagnostics) };
+                CHECK(diagnostics.unknown_order_references == 0);
+                CHECK(diagnostics.session_end_marker_seen == session_marker);
+                CHECK(diagnostics.itch_end_of_messages_seen == itch_end);
+                CHECK(dense.book.best(itch::Side::BID) == result.book.best(itch::Side::BID));
+            }
+        }
+    }
+}
+
 TEST_CASE("Streaming checkpoints include all updates at the requested time", "[Replay]")
 {
     using namespace std::chrono_literals;
@@ -641,9 +742,20 @@ TEST_CASE("Streaming checkpoints include all updates at the requested time", "[R
     {
         const std::vector<itch::ItchTimestamp> times{ 12h, 10h, 9h, 10h - 1ns, 10h, 11h };
         auto input{ frame_stream(frames) };
-        const auto [book, checkpoints]{ itch::replay_symbol(input, "ALPHA", times) };
+        itch::ReplayDiagnostics diagnostics;
+        const auto [book, checkpoints]{
+            itch::replay_symbol(input, "ALPHA", times, itch::FrameReader::PER_FRAME, itch::Orderbook{}, &diagnostics)
+        };
+        CHECK(diagnostics.unknown_order_references == 0);
+        CHECK(diagnostics.itch_end_of_messages_seen);
+        CHECK_FALSE(diagnostics.session_end_marker_seen);
         auto dense_input{ frame_stream(frames) };
-        const auto [dense_book, dense_checkpoints]{ itch::replay_dense_symbol(dense_input, "ALPHA", times) };
+        const auto [dense_book, dense_checkpoints]{
+            itch::replay_dense_symbol(dense_input, "ALPHA", times, itch::FrameReader::PER_FRAME, {}, &diagnostics)
+        };
+        CHECK(diagnostics.unknown_order_references == 0);
+        CHECK(diagnostics.itch_end_of_messages_seen);
+        CHECK_FALSE(diagnostics.session_end_marker_seen);
 
         REQUIRE(checkpoints.size() == 5);
         CHECK(checkpoints[0].time == 9h);
@@ -689,8 +801,13 @@ TEST_CASE("Replay stops at a zero-length frame", "[Replay]")
 {
     constexpr std::array end_marker{ std::byte{ 0x00 }, std::byte{ 0x00 } };
     itch::Orderbook book{};
+    book.remove(1);
+    itch::ReplayDiagnostics diagnostics;
 
-    REQUIRE_NOTHROW(itch::replay(end_marker, book));
+    REQUIRE_NOTHROW(itch::replay(end_marker, book, &diagnostics));
+    CHECK(diagnostics.unknown_order_references == 0);
+    CHECK(diagnostics.session_end_marker_seen);
+    CHECK_FALSE(diagnostics.itch_end_of_messages_seen);
     CHECK_FALSE(book.best(itch::Side::BID).has_value());
     CHECK_FALSE(book.best(itch::Side::ASK).has_value());
 }

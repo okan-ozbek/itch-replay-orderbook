@@ -118,6 +118,7 @@ public:
     {
         const auto old_order{ m_table.find(old_id) };
         if (old_order == m_table.end()) {
+            ++m_unknown_order_references;
             return;
         }
 
@@ -132,8 +133,12 @@ public:
         }
     }
 
-    [[nodiscard]]
-    BestQuote best(const Side side) const
+    [[nodiscard]] std::size_t unknown_order_references() const noexcept
+    {
+        return m_unknown_order_references;
+    }
+
+    [[nodiscard]] BestQuote best(const Side side) const
     {
         if (side == Side::BID) {
             return best_at(m_bids, side);
@@ -172,6 +177,7 @@ private:
     PriceLevels m_bids{};
     PriceLevels m_asks{};
     OrderIndex m_table{};
+    std::size_t m_unknown_order_references{};
 
     PriceLevels* levels_for(const Side side)
     {
@@ -230,6 +236,7 @@ private:
     {
         const auto indexed_order{ m_table.find(id) };
         if (indexed_order == m_table.end()) {
+            ++m_unknown_order_references;
             return;
         }
 

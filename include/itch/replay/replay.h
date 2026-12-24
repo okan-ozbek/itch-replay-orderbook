@@ -34,6 +34,14 @@ struct SymbolOrderbook
 
 using SymbolOrderbooks = std::unordered_map<StockLocate, SymbolOrderbook>;
 
+struct ReplayDiagnostics
+{
+    // Custom replay books can omit the count.
+    std::optional<std::size_t> unknown_order_references;
+    bool session_end_marker_seen{};
+    bool itch_end_of_messages_seen{};
+};
+
 struct BookCheckpoint
 {
     ItchTimestamp time;
@@ -57,6 +65,23 @@ concept StreamingReplayBook = OrderEventBook<Book> && std::default_initializable
     };
 
 namespace detail {
+
+template <typename Book>
+std::optional<std::size_t> count_unknown_references(const Book& book, const std::size_t before = 0)
+{
+    if constexpr (requires { { book.unknown_order_references() } -> std::same_as<std::size_t>; }) {
+        return book.unknown_order_references() - before;
+    }
+    return std::nullopt;
+}
+
+inline void observe_system_event(const ByteBuffer payload, ReplayDiagnostics& diagnostics)
+{
+    validate_system_event(payload);
+    if (payload.back() == std::byte{ 'C' }) {
+        diagnostics.itch_end_of_messages_seen = true;
+    }
+}
 
 template <OrderEventBook Book>
 void apply_order_message(const ByteBuffer payload, Book& book)
@@ -99,7 +124,7 @@ inline bool is_displayed_order_message(const std::byte type)
 }
 
 template <typename Apply, typename Observe>
-void for_each_symbol_order_message(
+ReplayDiagnostics for_each_symbol_order_message(
     std::istream& input,
     const std::string_view symbol,
     Apply apply,
@@ -111,14 +136,15 @@ void for_each_symbol_order_message(
 
     std::bitset<locate_count> directory_locates{};
     std::optional<StockLocate> selected_locate{};
+    ReplayDiagnostics diagnostics;
 
-    for_each_frame(StreamFrameInput{ input, reader }, [&](const ByteBuffer payload) {
+    const auto termination{ for_each_frame(StreamFrameInput{ input, reader }, [&](const ByteBuffer payload) {
         observe(payload);
 
         const auto type{ payload.front() };
 
         if (type == system_event_type) {
-            validate_system_event(payload);
+            observe_system_event(payload, diagnostics);
             return;
         }
 
@@ -154,15 +180,18 @@ void for_each_symbol_order_message(
         if (selected_locate == locate) {
             apply(payload);
         }
-    });
+    }) };
 
     if (!selected_locate) {
         throw std::runtime_error{ std::format("Symbol '{}' is absent from the Stock Directory", symbol) };
     }
+
+    diagnostics.session_end_marker_seen = termination == FrameTermination::SESSION_END_MARKER;
+    return diagnostics;
 }
 
 template <typename Apply, typename Record>
-void for_each_symbol_order_message_with_checkpoints(
+ReplayDiagnostics for_each_symbol_order_message_with_checkpoints(
     std::istream& input,
     const std::string_view symbol,
     std::vector<ItchTimestamp> checkpoint_times,
@@ -172,8 +201,7 @@ void for_each_symbol_order_message_with_checkpoints(
 )
 {
     if (checkpoint_times.empty()) {
-        for_each_symbol_order_message(input, symbol, apply, [](ByteBuffer) {}, reader);
-        return;
+        return for_each_symbol_order_message(input, symbol, apply, [](ByteBuffer) {}, reader);
     }
 
     std::ranges::sort(checkpoint_times);
@@ -196,7 +224,7 @@ void for_each_symbol_order_message_with_checkpoints(
         last_timestamp = timestamp;
     };
 
-    for_each_symbol_order_message(input, symbol, apply, observe_timestamp, reader);
+    const auto diagnostics{ for_each_symbol_order_message(input, symbol, apply, observe_timestamp, reader) };
 
     if (checkpoint_times.back() > last_timestamp) {
         throw std::runtime_error{ "A checkpoint is later than the final ITCH timestamp" };
@@ -205,15 +233,22 @@ void for_each_symbol_order_message_with_checkpoints(
     for (; next_checkpoint != checkpoint_times.end(); ++next_checkpoint) {
         record(*next_checkpoint);
     }
+
+    return diagnostics;
 }
 
 } // namespace detail
 
-void replay(ByteBuffer bytes, Orderbook& book);
+void replay(ByteBuffer bytes, Orderbook& book, ReplayDiagnostics* diagnostics = nullptr);
 
-void replay(std::istream& input, Orderbook& book, FrameReader reader = FrameReader::PER_FRAME);
+void replay(
+    std::istream& input,
+    Orderbook& book,
+    FrameReader reader = FrameReader::PER_FRAME,
+    ReplayDiagnostics* diagnostics = nullptr
+);
 
-void replay(ByteBuffer bytes, SymbolOrderbooks& books);
+void replay(ByteBuffer bytes, SymbolOrderbooks& books, ReplayDiagnostics* diagnostics = nullptr);
 
 template <StreamingReplayBook Book = Orderbook>
 BookReplayResult<Book> replay_symbol(
@@ -221,13 +256,15 @@ BookReplayResult<Book> replay_symbol(
     const std::string_view symbol,
     std::vector<ItchTimestamp> checkpoint_times,
     const FrameReader reader = FrameReader::PER_FRAME,
-    Book book = Book{}
+    Book book = Book{},
+    ReplayDiagnostics* diagnostics = nullptr
 )
 {
     std::vector<BookCheckpoint> checkpoints;
     checkpoints.reserve(checkpoint_times.size());
+    const auto before{ diagnostics ? detail::count_unknown_references(book).value_or(0) : 0 };
 
-    detail::for_each_symbol_order_message_with_checkpoints(
+    auto observed{ detail::for_each_symbol_order_message_with_checkpoints(
         input,
         symbol,
         std::move(checkpoint_times),
@@ -236,7 +273,12 @@ BookReplayResult<Book> replay_symbol(
             checkpoints.push_back({ time, book.best(Side::BID), book.best(Side::ASK) });
         },
         reader
-    );
+    ) };
+
+    if (diagnostics) {
+        observed.unknown_order_references = detail::count_unknown_references(book, before);
+        *diagnostics = observed;
+    }
 
     return { std::move(book), std::move(checkpoints) };
 }
@@ -254,21 +296,22 @@ inline BookReplayResult<DenseIndexedLadderOrderbook> replay_dense_symbol(
     const std::string_view symbol,
     std::vector<ItchTimestamp> checkpoint_times,
     const FrameReader reader = FrameReader::PER_FRAME,
-    const LadderWindow window = {}
+    const LadderWindow window = {},
+    ReplayDiagnostics* diagnostics = nullptr
 )
 {
     std::vector<OrderEvent> events;
     std::vector<std::pair<ItchTimestamp, std::size_t>> checkpoint_offsets;
     checkpoint_offsets.reserve(checkpoint_times.size());
 
-    detail::for_each_symbol_order_message_with_checkpoints(
+    auto observed{ detail::for_each_symbol_order_message_with_checkpoints(
         input,
         symbol,
         std::move(checkpoint_times),
         [&](const ByteBuffer payload) { events.push_back(decode_order_event(payload)); },
         [&](const ItchTimestamp time) { checkpoint_offsets.emplace_back(time, events.size()); },
         reader
-    );
+    ) };
 
     DenseIndexedLadderOrderbook book{ remap_order_references(events), window };
     std::vector<BookCheckpoint> checkpoints;
@@ -286,6 +329,11 @@ inline BookReplayResult<DenseIndexedLadderOrderbook> replay_dense_symbol(
         checkpoints.push_back({ time, book.best(Side::BID), book.best(Side::ASK) });
     }
     apply_until(events.size());
+
+    if (diagnostics) {
+        observed.unknown_order_references = book.unknown_order_references();
+        *diagnostics = observed;
+    }
 
     return { std::move(book), std::move(checkpoints) };
 }

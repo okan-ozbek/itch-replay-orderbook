@@ -98,4 +98,6 @@ To replay the capture in dense mode, use `--book indexed-ladder-dense`. This mod
 
 Use `--ladder-base-cents 160000` with a ladder book to place its $500 window at $1,600–$2,100. The default window starts at $0. Out-of-window and off-cent prices use the ordered map fallback.
 
+Replay prints diagnostics to standard error. It counts updates that reference an order absent from the book, and reports the zero-length BinaryFILE session marker and the ITCH End of Messages event separately. A capture that ends between frames can still replay successfully. A truncated frame remains an error.
+
 [Reproduce the benchmarks](docs/roadmap.md)

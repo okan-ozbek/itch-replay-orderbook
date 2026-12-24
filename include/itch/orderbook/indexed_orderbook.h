@@ -105,6 +105,7 @@ public:
         , m_index{ other.m_index }
         , m_orders{ other.m_orders }
         , m_free{ other.m_free }
+        , m_unknown_order_references{ other.m_unknown_order_references }
     {
         for (auto& order : m_orders) {
             if (order.price_level) {
@@ -125,6 +126,7 @@ public:
             m_index = std::move(other.m_index);
             m_orders = std::move(other.m_orders);
             m_free = other.m_free;
+            m_unknown_order_references = other.m_unknown_order_references;
         }
 
         return *this;
@@ -170,6 +172,7 @@ public:
         const auto position{ m_index.find(old_reference) };
 
         if (position.slot == no_order_slot) {
+            ++m_unknown_order_references;
             return;
         }
 
@@ -183,6 +186,11 @@ public:
             remove(new_reference);
             throw;
         }
+    }
+
+    [[nodiscard]] std::size_t unknown_order_references() const noexcept
+    {
+        return m_unknown_order_references;
     }
 
     [[nodiscard]]
@@ -226,6 +234,7 @@ private:
     Index m_index;
     std::vector<RestingOrder, Allocator<RestingOrder>> m_orders;
     OrderSlot m_free{ no_order_slot };
+    std::size_t m_unknown_order_references{};
 
     template <typename... Args>
     static BookLevelsOwner allocate_book_levels(Args&&... args)
@@ -341,6 +350,7 @@ private:
         const auto position{ m_index.find(reference) };
 
         if (position.slot == no_order_slot) {
+            ++m_unknown_order_references;
             return;
         }
 
