@@ -17,6 +17,7 @@
 
 #include <itch/orderbook/apply_order_event.h>
 #include <itch/orderbook/indexed_orderbook.h>
+#include <itch/orderbook/ladder_window.h>
 #include <itch/replay/replay.h>
 
 namespace {
@@ -66,7 +67,7 @@ struct CountingAllocator
 
 void print_usage(std::ostream& output)
 {
-    output << "Usage: itch_replay_bench <itch-file> <symbol> [Google Benchmark options]\n";
+    output << "Usage: itch_replay_bench <itch-file> <symbol> [--ladder-base-cents CENTS] [Google Benchmark options]\n";
 }
 
 void print_help()
@@ -74,6 +75,31 @@ void print_help()
     print_usage(std::cout);
 
     benchmark::PrintDefaultHelp();
+}
+
+void report_ladder_window(const itch::LadderWindow window, const std::span<const itch::OrderEvent> events)
+{
+    std::size_t priced_updates{};
+    std::size_t on_grid_updates{};
+    for (const auto& event : events) {
+        const auto price = std::visit([](const auto& update) -> std::optional<itch::Price> {
+            if constexpr (requires { update.price; }) {
+                return update.price;
+            }
+            return std::nullopt;
+        }, event);
+
+        if (price) {
+            ++priced_updates;
+            on_grid_updates += window.slot_for(*price).has_value();
+        }
+    }
+
+    benchmark::AddCustomContext("ladder_min_price", std::to_string(window.min_price().units));
+    benchmark::AddCustomContext("ladder_max_price", std::to_string(window.max_price().units));
+    benchmark::AddCustomContext("ladder_tick_size", std::to_string(itch::LadderWindow::tick_units));
+    benchmark::AddCustomContext("price_bearing_updates", std::to_string(priced_updates));
+    benchmark::AddCustomContext("on_grid_price_bearing_updates", std::to_string(on_grid_updates));
 }
 
 template <typename Book, typename... Args>
@@ -163,9 +189,10 @@ int main(int argc, char* argv[])
     benchmark::Initialize(&argc, argv, print_help);
 
     if (
-        argc != 3 ||
+        (argc != 3 && argc != 5) ||
         std::string_view{ argv[1] }.starts_with("--") ||
-        std::string_view{ argv[2] }.starts_with("--")
+        std::string_view{ argv[2] }.starts_with("--") ||
+        (argc == 5 && std::string_view{ argv[3] } != "--ladder-base-cents")
     ) {
         print_usage(std::cerr);
 
@@ -173,6 +200,7 @@ int main(int argc, char* argv[])
     }
 
     try {
+        const auto window{ argc == 5 ? itch::parse_ladder_base_cents(argv[4]) : itch::LadderWindow{} };
         std::ifstream input{ argv[1], std::ios::binary };
 
         if (!input) {
@@ -192,9 +220,7 @@ int main(int argc, char* argv[])
         benchmark::AddCustomContext("symbol", argv[2]);
         benchmark::AddCustomContext("order_updates", std::to_string(events.size()));
         benchmark::AddCustomContext("dense_references", std::to_string(dense_reference_count));
-        benchmark::AddCustomContext("ladder_min_price", std::to_string(itch::detail::ladder_min_price.units));
-        benchmark::AddCustomContext("ladder_max_price", std::to_string(itch::detail::ladder_max_price.units));
-        benchmark::AddCustomContext("ladder_tick_size", std::to_string(itch::detail::ladder_tick_size.units));
+        report_ladder_window(window, events);
 
         register_book_benchmark<itch::Orderbook, itch::detail::MapBook<CountingAllocator>, true>(
             "map",
@@ -208,19 +234,19 @@ int main(int argc, char* argv[])
 
         register_book_benchmark<itch::PriceLadderOrderbook, itch::detail::PriceLadderBook<CountingAllocator>>(
             "price-ladder",
-            std::span{ events }
+            std::span{ events }, window
         );
 
         register_book_benchmark<itch::IndexedLadderOrderbook, itch::detail::IndexedLadderBook<CountingAllocator>, true>(
             "indexed-ladder",
-            std::span{ events }
+            std::span{ events }, window
         );
 
         using CountingDenseIndex = itch::detail::DenseOrderIndex<CountingAllocator>;
         register_book_benchmark<
             itch::DenseIndexedLadderOrderbook,
             itch::detail::IndexedLadderBook<CountingAllocator, CountingDenseIndex>
-        >("indexed-ladder-dense", std::span{ dense_events }, dense_reference_count);
+        >("indexed-ladder-dense", std::span{ dense_events }, dense_reference_count, window);
 
         const auto benchmarks_run{ benchmark::RunSpecifiedBenchmarks() };
         benchmark::Shutdown();

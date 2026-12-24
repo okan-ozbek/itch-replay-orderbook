@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="344" viewBox="0 0 900 344"
+     role="img" aria-labelledby="title description">
+  <title id="title">AMZN indexed ladder window comparison</title>
+  <desc id="description">Shifting the ladder window from $0–$500 to $1,600–$2,100 increased grid coverage
+    from 349 to 279,781 of 287,475 adds and replacements. Update-only throughput rose from 16.13 to 41.65
+    million updates per second. With the best bid and ask read after each update, throughput rose from
+    15.51 to 36.64 million updates per second.</desc>
+  <rect width="900" height="344" rx="8" fill="#ffffff"/>
+  <g font-family="Arial, system-ui, sans-serif" fill="#172337">
+    <text x="34" y="39" font-size="24" font-weight="700">AMZN indexed ladder window comparison</text>
+    <text x="34" y="64" font-size="14" fill="#536579">524,554 predecoded updates from the same capture</text>
+
+    <g font-size="13">
+      <rect x="34" y="81" width="14" height="12" rx="2" fill="#9BA9BA"/>
+      <text x="55" y="91">Default $0–$500</text>
+      <rect x="246" y="81" width="14" height="12" rx="2" fill="#1C698D"/>
+      <text x="267" y="91">Shifted $1,600–$2,100</text>
+    </g>
+
+    <path d="M34 106H866" stroke="#dde4ec"/>
+    <text x="34" y="130" font-size="18" font-weight="700">Grid coverage</text>
+    <text x="34" y="153" font-size="13" fill="#536579">Share of adds and replacements</text>
+    <path d="M258 117V166" stroke="#a5b1bf"/>
+    <rect x="258" y="121" width="0.66" height="14" fill="#9BA9BA"/>
+    <rect x="258" y="143" width="525.53" height="14" rx="2" fill="#1C698D"/>
+    <g font-size="14" font-weight="700">
+      <text x="268" y="133">0.12%</text>
+      <text x="793" y="155">97.32%</text>
+    </g>
+
+    <path d="M34 178H866" stroke="#dde4ec"/>
+    <text x="34" y="202" font-size="18" font-weight="700">Book throughput</text>
+    <text x="258" y="202" font-size="13" fill="#536579">Millions of updates/s</text>
+    <path d="M258 214V321" stroke="#a5b1bf"/>
+    <g font-size="14">
+      <text x="34" y="240">Update only</text>
+      <text x="34" y="296">Update + bid and ask</text>
+    </g>
+    <rect x="258" y="220" width="193.56" height="14" rx="2" fill="#9BA9BA"/>
+    <rect x="258" y="240" width="499.80" height="14" rx="2" fill="#1C698D"/>
+    <rect x="258" y="276" width="186.12" height="14" rx="2" fill="#9BA9BA"/>
+    <rect x="258" y="296" width="439.68" height="14" rx="2" fill="#1C698D"/>
+    <g font-size="14" font-weight="700">
+      <text x="461" y="232">16.13</text>
+      <text x="767" y="252">41.65</text>
+      <text x="454" y="288">15.51</text>
+      <text x="707" y="308">36.64</text>
+    </g>
+  </g>
+</svg>

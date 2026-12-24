@@ -33,6 +33,19 @@ The `book_updates/indexed-ladder` case uses the capture's order references. The 
 
 The `book_updates_and_quotes` cases call `best()` for both sides after every update, using the same predecoded events and original order references as their `book_updates` baselines. `items_per_second` counts updates. For each book, divide one billion by the median `items_per_second` for each case and subtract the update-only result from the update-plus-quote result. The difference estimates the added nanoseconds per update to read and consume both quotes in this workload.
 
+## Compare AMZN ladder windows
+
+```sh
+for base in 0 160000 160000 0; do
+  ./build-benchmarks/itch_replay_bench data/itch/12302019.NASDAQ_ITCH50 AMZN \
+    --ladder-base-cents "$base" \
+    --benchmark_filter='^book_(updates|updates_and_quotes)/(map|indexed-ladder)(/real_time)?$' \
+    --benchmark_repetitions=5 --benchmark_min_time=1s --benchmark_enable_random_interleaving=true
+done
+```
+
+`--ladder-base-cents` moves the $500 window while keeping the number of grid slots fixed. The benchmark reports how many adds and replacements fall on the grid. The map cases run as a control on the same events. The flag also works with the replay and latency executables when running a ladder book.
+
 ## Measure per-order latency
 
 ```sh

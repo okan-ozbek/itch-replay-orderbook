@@ -220,10 +220,10 @@ BookReplayResult<Book> replay_symbol(
     std::istream& input,
     const std::string_view symbol,
     std::vector<ItchTimestamp> checkpoint_times,
-    const FrameReader reader = FrameReader::PER_FRAME
+    const FrameReader reader = FrameReader::PER_FRAME,
+    Book book = Book{}
 )
 {
-    Book book{};
     std::vector<BookCheckpoint> checkpoints;
     checkpoints.reserve(checkpoint_times.size());
 
@@ -253,7 +253,8 @@ inline BookReplayResult<DenseIndexedLadderOrderbook> replay_dense_symbol(
     std::istream& input,
     const std::string_view symbol,
     std::vector<ItchTimestamp> checkpoint_times,
-    const FrameReader reader = FrameReader::PER_FRAME
+    const FrameReader reader = FrameReader::PER_FRAME,
+    const LadderWindow window = {}
 )
 {
     std::vector<OrderEvent> events;
@@ -269,7 +270,7 @@ inline BookReplayResult<DenseIndexedLadderOrderbook> replay_dense_symbol(
         reader
     );
 
-    DenseIndexedLadderOrderbook book{ remap_order_references(events) };
+    DenseIndexedLadderOrderbook book{ remap_order_references(events), window };
     std::vector<BookCheckpoint> checkpoints;
     checkpoints.reserve(checkpoint_offsets.size());
     std::size_t next_event{};

@@ -6,6 +6,7 @@
 #define ITCH_REPLAY_ORDERBOOK_ORDERBOOK_H
 
 #include <algorithm>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -64,6 +65,14 @@ public:
     BasicOrderbook()
     {
         // Use more buckets to reduce collisions on the order-reference lookup path.
+        m_table.max_load_factor(0.8f);
+    }
+
+    explicit BasicOrderbook(const LadderWindow window)
+        requires std::constructible_from<PriceLevels, LadderWindow>
+        : m_bids{ window }
+        , m_asks{ window }
+    {
         m_table.max_load_factor(0.8f);
     }
 

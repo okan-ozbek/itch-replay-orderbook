@@ -128,8 +128,18 @@ ReplayOptions parse_replay_options(const int argc, char* argv[], const int first
             continue;
         }
 
-        if (mode != Mode::SYMBOL_REPLAY && (option == "--at" || option == "--book")) {
+        if (mode != Mode::SYMBOL_REPLAY && (option == "--at" || option == "--book" || option == "--ladder-base-cents")) {
             throw std::runtime_error{ std::format("{} requires a replay symbol", option) };
+        }
+
+        if (option == "--ladder-base-cents") {
+            if (index + 1 == argc) {
+                throw std::runtime_error{ "--ladder-base-cents requires a price in whole cents" };
+            }
+
+            options.ladder_window = parse_ladder_base_cents(argv[index + 1]);
+
+            continue;
         }
 
         if (option == "--at") {
@@ -153,6 +163,10 @@ ReplayOptions parse_replay_options(const int argc, char* argv[], const int first
         options.book = parse_book_implementation(argv[index + 1]);
     }
 
+    if (options.ladder_window && (options.book == BookImplementation::MAP || options.book == BookImplementation::SORTED_VECTOR)) {
+        throw std::runtime_error{ "--ladder-base-cents requires a ladder book" };
+    }
+
     return options;
 }
 
@@ -160,7 +174,7 @@ void print_usage(std::ostream& output)
 {
     output << std::format(
         "Usage: itch_replay <itch-file> [symbol [--book {}]\n"
-        "[--at HH:MM[:SS]]...] [--reader block|per-frame|read-ahead]\n"
+        "[--ladder-base-cents CENTS] [--at HH:MM[:SS]]...] [--reader block|per-frame|read-ahead]\n"
         "itch_replay --inspect <itch-file> [--reader block|per-frame|read-ahead]\n",
         book_names("|", "|")
     );

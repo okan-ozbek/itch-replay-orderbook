@@ -8,17 +8,12 @@
 #include <functional>
 #include <map>
 #include <memory>
-#include <optional>
 #include <utility>
 #include <vector>
 
-#include <itch/orderbook/types.h>
+#include <itch/orderbook/ladder_window.h>
 
 namespace itch::detail {
-
-inline constexpr Price ladder_min_price{ 0 };
-inline constexpr Price ladder_max_price{ 5'000'000 };
-inline constexpr Price ladder_tick_size{ 100 };
 
 template <typename Orders, template <typename> typename Allocator>
 using MapLevels = std::map<Price, Orders, std::less<Price>, Allocator<std::pair<const Price, Orders>>>;
@@ -30,7 +25,7 @@ class PriceLadderLevels
     using Word = std::uint64_t;
 
     static constexpr std::size_t bits_per_word{ 64 };
-    static constexpr std::size_t slot_count{ (ladder_max_price.units - ladder_min_price.units) / ladder_tick_size.units + 1 };
+    static constexpr std::size_t slot_count{ LadderWindow::slot_count };
     static constexpr std::size_t word_count{ (slot_count + bits_per_word - 1) / bits_per_word };
     static constexpr std::size_t summary_word_count{ (word_count + bits_per_word - 1) / bits_per_word };
 
@@ -55,14 +50,15 @@ public:
         }
     };
 
-    PriceLadderLevels()
+    explicit PriceLadderLevels(const LadderWindow window = {})
+        : m_window{ window }
     {
         initialize_grid();
     }
 
     std::pair<Iterator, bool> try_emplace(const Price price)
     {
-        if (const auto slot{ slot_for(price) }) {
+        if (const auto slot{ m_window.slot_for(price) }) {
             if (m_levels.empty()) [[unlikely]] {
                 initialize_grid();
             }
@@ -92,7 +88,7 @@ public:
 
     Iterator find(const Price price)
     {
-        if (const auto slot{ slot_for(price) }) {
+        if (const auto slot{ m_window.slot_for(price) }) {
             return !m_levels.empty() && occupied(*slot) ? Iterator{ &m_levels[*slot], m_fallback.end() } : end();
         }
 
@@ -153,6 +149,7 @@ public:
 
 private:
     std::vector<ValueType, Allocator<ValueType>> m_levels;
+    LadderWindow m_window;
     std::array<Word, word_count> m_occupancy{};
     // Each summary bit represents a nonempty word in the bitmap below it.
     std::array<Word, summary_word_count> m_summary{};
@@ -166,7 +163,7 @@ private:
         grid.reserve(slot_count);
 
         for (std::size_t slot{}; slot < slot_count; ++slot) {
-            const Price price{ ladder_min_price.units + static_cast<std::uint32_t>(slot) * ladder_tick_size.units };
+            const Price price{ m_window.min_price().units + static_cast<std::uint32_t>(slot) * LadderWindow::tick_units };
             grid.emplace_back(price, Orders{});
         }
 
@@ -174,21 +171,6 @@ private:
         m_occupancy.fill(0);
         m_summary.fill(0);
         m_nonempty_summary_words = 0;
-    }
-
-    static std::optional<std::size_t> slot_for(const Price price)
-    {
-        if (price < ladder_min_price || price > ladder_max_price) {
-            return std::nullopt;
-        }
-
-        const auto offset{ price.units - ladder_min_price.units };
-
-        if (offset % ladder_tick_size.units != 0) {
-            return std::nullopt;
-        }
-
-        return offset / ladder_tick_size.units;
     }
 
     static Word mask_for(const std::size_t slot)

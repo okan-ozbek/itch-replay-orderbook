@@ -44,8 +44,10 @@ class IndexedLadderBook
         Levels bids;
         Levels asks;
 
-        explicit BookLevels(const LevelsAllocator& owner)
+        BookLevels(const LevelsAllocator& owner, const LadderWindow window)
             : allocator{ owner }
+            , bids{ window }
+            , asks{ window }
         {
         }
 
@@ -85,14 +87,21 @@ class IndexedLadderBook
 public:
     IndexedLadderBook() = default;
 
-    explicit IndexedLadderBook(const std::size_t reference_count)
+    explicit IndexedLadderBook(const LadderWindow window)
+        : m_window{ window }
+    {
+    }
+
+    explicit IndexedLadderBook(const std::size_t reference_count, const LadderWindow window = {})
         requires std::constructible_from<Index, std::size_t>
-        : m_index{ reference_count }
+        : m_window{ window }
+        , m_index{ reference_count }
     {
     }
 
     IndexedLadderBook(const IndexedLadderBook& other)
-        : m_levels{ other.m_levels ? allocate_book_levels(*other.m_levels) : nullptr }
+        : m_window{ other.m_window }
+        , m_levels{ other.m_levels ? allocate_book_levels(*other.m_levels) : nullptr }
         , m_index{ other.m_index }
         , m_orders{ other.m_orders }
         , m_free{ other.m_free }
@@ -111,6 +120,7 @@ public:
     )
     {
         if (this != &other) {
+            m_window = other.m_window;
             m_levels = std::move(other.m_levels);
             m_index = std::move(other.m_index);
             m_orders = std::move(other.m_orders);
@@ -210,8 +220,9 @@ public:
     }
 
 private:
+    LadderWindow m_window{};
     // Keep the storage at the same address when the book moves.
-    BookLevelsOwner m_levels{ allocate_book_levels() };
+    BookLevelsOwner m_levels{ allocate_book_levels(m_window) };
     Index m_index;
     std::vector<RestingOrder, Allocator<RestingOrder>> m_orders;
     OrderSlot m_free{ no_order_slot };
@@ -264,7 +275,7 @@ private:
 
         if (!m_levels) [[unlikely]] {
             // A moved-from book can allocate fresh levels on its first valid add.
-            m_levels = allocate_book_levels();
+            m_levels = allocate_book_levels(m_window);
             m_free = no_order_slot;
         }
 

@@ -35,6 +35,22 @@ In that experiment, the dense book applied updates **2.26× as fast** as the ori
 
 ![Original AAPL replay took 857 ms streaming and 970 ms in dense mode. In a later paired benchmark, the summary bitmap changed update-only throughput from 43.94M to 43.02M updates/s and update-plus-quote throughput from 9.81M to 38.56M updates/s.](docs/benchmarks/aapl-throughput-and-replay.svg)
 
+## AMZN ladder window benchmark
+
+Moving the same $500 window to $1,600–$2,100 brought most AMZN prices onto the grid. Both configurations used the same 524,554 predecoded events, including 287,475 adds and replacements. The map ran as a control.
+
+| Metric | Default $0–$500 | Shifted $1,600–$2,100 |
+| --- | ---: | ---: |
+| On-grid adds and replacements | 349 (0.12%) | **279,781 (97.32%)** |
+| Indexed ladder, update only | 62.01 ns/update · 16.13M updates/s | **24.01 ns/update · 41.65M updates/s** |
+| Indexed ladder, update plus best bid and ask | 64.48 ns/update · 15.51M updates/s | **27.29 ns/update · 36.64M updates/s** |
+| Map, update only | 100.99 ns/update · 9.90M updates/s | 99.52 ns/update · 10.05M updates/s |
+| Map, update plus best bid and ask | 104.18 ns/update · 9.60M updates/s | 103.55 ns/update · 9.66M updates/s |
+
+![On AMZN, shifting the $500 grid raised coverage from 0.12% to 97.32%. The indexed ladder rose from 16.13M to 41.65M updates/s for updates alone and from 15.51M to 36.64M updates/s with both quotes.](docs/benchmarks/amzn-ladder-window.svg)
+
+The shifted ladder saved **38.00 ns/update** in the update-only workload and **37.19 ns/update** with both quotes. Results are medians of 10 Release repetitions per case pinned to the same logical CPU, with the window order reversed in the second batch. [Reproduce the AMZN comparison](docs/roadmap.md#compare-amzn-ladder-windows)
+
 ## Book implementations
 
 | Book | Why it exists | Predecoded updates/s | Peak book memory |
@@ -79,5 +95,7 @@ For a real session, extract [Nasdaq's Dec. 30 capture](https://emi.nasdaq.com/IT
 ```
 
 To replay the capture in dense mode, use `--book indexed-ladder-dense`. This mode buffers the selected symbol's updates and remaps its order references before applying them.
+
+Use `--ladder-base-cents 160000` with a ladder book to place its $500 window at $1,600–$2,100. The default window starts at $0. Out-of-window and off-cent prices use the ordered map fallback.
 
 [Reproduce the benchmarks](docs/roadmap.md)
