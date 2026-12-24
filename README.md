@@ -88,6 +88,8 @@ For multi-config builds, use `build/Release/`. Windows executables end in `.exe`
 
 For a CLI-only build, configure with `-DBUILD_TESTING=OFF`. Enable the benchmark executables with `-DITCH_BUILD_BENCHMARKS=ON`.
 
+GitHub Actions builds and tests on Linux and Windows and runs a separate Linux ASan/UBSan job. To enable the sanitizer build locally with a compatible GCC or Clang toolchain, configure with `-DITCH_ENABLE_SANITIZERS=ON`.
+
 For a real session, extract [Nasdaq's Dec. 30 capture](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/12302019.NASDAQ_ITCH50.gz) into `data/itch/`. Checkpoint times use Eastern Time.
 
 ```sh

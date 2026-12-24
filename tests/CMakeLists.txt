@@ -15,6 +15,7 @@ ADD_EXECUTABLE(itch_replay_tests
 )
 
 TARGET_LINK_LIBRARIES(itch_replay_tests PRIVATE itch_core Catch2::Catch2WithMain)
+itch_enable_warnings(itch_replay_tests)
 
 IF(NOT DEFINED CMAKE_RUNTIME_OUTPUT_DIRECTORY)
     SET_TARGET_PROPERTIES(itch_replay_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
@@ -25,7 +26,5 @@ catch_discover_tests(itch_replay_tests)
 
 ADD_TEST(
     NAME itch_replay_dense_cli
-    COMMAND itch_replay "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/multi-symbol.itch" ALPHA --book indexed-ladder-dense
+    COMMAND "${CMAKE_COMMAND}" "-DREPLAY=$<TARGET_FILE:itch_replay>" -P "${CMAKE_CURRENT_SOURCE_DIR}/check_dense_cli.cmake"
 )
-
-SET_TESTS_PROPERTIES(itch_replay_dense_cli PROPERTIES PASS_REGULAR_EXPRESSION "BID: 70 shares at 999900")
