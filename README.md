@@ -73,6 +73,14 @@ The curves connect measured 20 ns bins up to 400 ns. The percentile bars use the
 
 Both charts use 945,115 timings per book from a Release run pinned to one logical CPU. Dense IDs are prepared before timing. Timings include a **20 ns median** timer cost, measured separately. [Update counts CSV](docs/benchmarks/aapl-latency-counts.csv) · [Percentiles CSV](docs/benchmarks/aapl-latency.csv)
 
+## AAPL execute-path profiling
+
+Windows Performance Recorder sampled Zen 5 L1 demand data-cache refills (event `0x43`, unit mask `0xFF`) every 4,096 refills on a Ryzen 9 9950X. The probe replayed the predecoded AAPL updates in feed order on logical CPU 8. An execute-only stack frame identified executions in the shared reduction routine. Of 8,091 execute-path samples, 7,093 had an instruction pointer inside `reduce()`. [Zen 5 event definition](https://github.com/torvalds/linux/blob/master/tools/perf/pmu-events/arch/x86/amdzen5/load-store.json) · [WPR hardware sampling](https://learn.microsoft.com/en-us/windows-hardware/test/wpt/recording-pmu-events#sampling-on-pmc-overflow)
+
+![Ranked AAPL execute-path refill samples inside reduce(). Hash index lookup 1,793 (25.3%), resting-order slot and quantity 1,651 (23.3%), hash erase and backward shifts 1,531 (21.6%), empty-level removal and returns 1,067 (15.0%), FIFO unlink and slot recycling 838 (11.8%), and price-level aggregate update 213 (3.0%).](docs/benchmarks/aapl-execute-refill-samples.svg)
+
+The probe hit its 55-second limit during repeated replay. These shares describe the recorded slice. Counter overflow can record an instruction pointer past the load that triggered the refill, so the results attribute samples to code regions.
+
 ## Try it
 
 Build with CMake 3.20.3 or newer and a C++23 compiler. The fixture prints a bid of 70 shares.
