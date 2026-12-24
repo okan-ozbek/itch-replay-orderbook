@@ -17,38 +17,58 @@ void throw_unsupported_order_message(const std::byte type)
 namespace {
 
 template <typename Input, typename Apply>
-void replay_frames(Input& input, Apply apply)
+ReplayDiagnostics replay_frames(Input& input, Apply apply)
 {
-    detail::for_each_frame(input, [&](const ByteBuffer payload) {
+    ReplayDiagnostics diagnostics;
+    const auto visit = [&](const ByteBuffer payload) {
         if (payload.front() == system_event_type) {
-            validate_system_event(payload);
+            detail::observe_system_event(payload, diagnostics);
         } else {
             apply(payload);
         }
-    });
+    };
+    diagnostics.session_end_marker_seen = detail::for_each_frame(input, visit) == detail::FrameTermination::SESSION_END_MARKER;
+    return diagnostics;
+}
+
+template <typename Input>
+void replay_book(Input& input, Orderbook& book, ReplayDiagnostics* diagnostics)
+{
+    const auto before{ book.unknown_order_references() };
+    auto observed{ replay_frames(input, [&](const ByteBuffer payload) {
+        detail::apply_order_message(payload, book);
+    }) };
+
+    if (diagnostics) {
+        observed.unknown_order_references = book.unknown_order_references() - before;
+        *diagnostics = observed;
+    }
 }
 
 } // namespace
 
-void replay(const ByteBuffer bytes, Orderbook& book)
+void replay(const ByteBuffer bytes, Orderbook& book, ReplayDiagnostics* diagnostics)
 {
-    replay_frames(bytes, [&](const ByteBuffer payload) {
-        detail::apply_order_message(payload, book);
-    });
+    replay_book(bytes, book, diagnostics);
 }
 
-void replay(std::istream& input, Orderbook& book, const FrameReader reader)
+void replay(std::istream& input, Orderbook& book, const FrameReader reader, ReplayDiagnostics* diagnostics)
 {
     const detail::StreamFrameInput frames{ input, reader };
-
-    replay_frames(frames, [&](const ByteBuffer payload) {
-        detail::apply_order_message(payload, book);
-    });
+    replay_book(frames, book, diagnostics);
 }
 
-void replay(const ByteBuffer bytes, SymbolOrderbooks& books)
+void replay(const ByteBuffer bytes, SymbolOrderbooks& books, ReplayDiagnostics* diagnostics)
 {
-    replay_frames(bytes, [&](const ByteBuffer payload) {
+    const auto total_unknown_references = [&books] {
+        std::size_t total{};
+        for (const auto& entry : books) {
+            total += entry.second.book.unknown_order_references();
+        }
+        return total;
+    };
+    const auto before{ diagnostics ? total_unknown_references() : 0 };
+    auto observed{ replay_frames(bytes, [&](const ByteBuffer payload) {
         if (payload.front() == stock_directory_type) {
             const auto [locate, symbol]{ decode_stock_directory(payload) };
             const auto [entry, inserted]{
@@ -69,7 +89,12 @@ void replay(const ByteBuffer bytes, SymbolOrderbooks& books)
         }
 
         detail::apply_order_message(payload, entry->second.book);
-    });
+    }) };
+
+    if (diagnostics) {
+        observed.unknown_order_references = total_unknown_references() - before;
+        *diagnostics = observed;
+    }
 }
 
 std::vector<OrderEvent> load_symbol_order_events(

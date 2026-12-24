@@ -48,7 +48,7 @@ int main(const int argc, char* argv[])
     }
 
     try {
-        auto [book, reader, checkpoint_times]{ itch::cli::parse_replay_options(argc, argv, first_option, mode) };
+        auto [book, reader, checkpoint_times, ladder_window]{ itch::cli::parse_replay_options(argc, argv, first_option, mode) };
         const auto* path{ inspect_mode ? argv[2] : argv[1] };
 
         if (reader == itch::FrameReader::READ_AHEAD && !std::filesystem::is_regular_file(path)) {
@@ -63,49 +63,59 @@ int main(const int argc, char* argv[])
             return EXIT_SUCCESS;
         }
 
+        itch::ReplayDiagnostics diagnostics;
         if (symbol_replay) {
             const std::string_view symbol{ argv[2] };
+            const auto window{ ladder_window.value_or(itch::LadderWindow{}) };
 
             switch (book) {
             case itch::cli::BookImplementation::SORTED_VECTOR:
                 itch::cli::print_symbol_replay(
                     symbol,
-                    itch::replay_symbol<itch::SortedVectorOrderbook>(input, symbol, std::move(checkpoint_times), reader)
+                    itch::replay_symbol(
+                        input, symbol, std::move(checkpoint_times), reader, itch::SortedVectorOrderbook{}, &diagnostics
+                    )
                 );
                 break;
             case itch::cli::BookImplementation::PRICE_LADDER:
                 itch::cli::print_symbol_replay(
                     symbol,
-                    itch::replay_symbol<itch::PriceLadderOrderbook>(input, symbol, std::move(checkpoint_times), reader)
+                    itch::replay_symbol(
+                        input, symbol, std::move(checkpoint_times), reader, itch::PriceLadderOrderbook{ window }, &diagnostics
+                    )
                 );
                 break;
             case itch::cli::BookImplementation::INDEXED_LADDER:
                 itch::cli::print_symbol_replay(
                     symbol,
-                    itch::replay_symbol<itch::IndexedLadderOrderbook>(input, symbol, std::move(checkpoint_times), reader)
+                    itch::replay_symbol(
+                        input, symbol, std::move(checkpoint_times), reader, itch::IndexedLadderOrderbook{ window }, &diagnostics
+                    )
                 );
                 break;
             case itch::cli::BookImplementation::DENSE_INDEXED_LADDER:
                 itch::cli::print_symbol_replay(
                     symbol,
-                    itch::replay_dense_symbol(input, symbol, std::move(checkpoint_times), reader)
+                    itch::replay_dense_symbol(input, symbol, std::move(checkpoint_times), reader, window, &diagnostics)
                 );
                 break;
             default:
                 itch::cli::print_symbol_replay(
                     symbol,
-                    itch::replay_symbol(input, symbol, std::move(checkpoint_times), reader)
+                    itch::replay_symbol(input, symbol, std::move(checkpoint_times), reader, itch::Orderbook{}, &diagnostics)
                 );
                 break;
             }
 
+            itch::cli::print_replay_diagnostics(diagnostics);
             return EXIT_SUCCESS;
         }
 
         itch::Orderbook single_book{};
 
-        itch::replay(input, single_book, reader);
+        itch::replay(input, single_book, reader, &diagnostics);
         itch::cli::print_quotes(single_book.best(itch::Side::BID), single_book.best(itch::Side::ASK));
+        itch::cli::print_replay_diagnostics(diagnostics);
 
         return EXIT_SUCCESS;
     }

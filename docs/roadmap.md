@@ -14,12 +14,37 @@ For multi-config builds, use `build-benchmarks/Release/`. Windows executables en
 ## Compare book implementations on AAPL
 
 ```sh
-./build-benchmarks/itch_replay_bench data/itch/12302019.NASDAQ_ITCH50 AAPL --benchmark_repetitions=5 --benchmark_min_time=1s --benchmark_enable_random_interleaving=true
+./build-benchmarks/itch_replay_bench data/itch/12302019.NASDAQ_ITCH50 AAPL \
+  --benchmark_filter='^book_updates/' \
+  --benchmark_repetitions=5 --benchmark_min_time=1s --benchmark_enable_random_interleaving=true
 ```
 
 Compare median `items_per_second` on the same predecoded events. `peak_book_bytes` covers the book object and its peak live allocations, measured in a separate pass.
 
 The `book_updates/indexed-ladder` case uses the capture's order references. The `book_updates/indexed-ladder-dense` case remaps them to array indices before timing starts. Both use the same book with cached price levels. File reads, decoding, reference remapping, and book construction are outside the timed update loop. Peak book memory excludes the decoded event buffer and the temporary reference map.
+
+## Measure update plus quote
+
+```sh
+./build-benchmarks/itch_replay_bench data/itch/12302019.NASDAQ_ITCH50 AAPL \
+  --benchmark_filter='^book_(updates|updates_and_quotes)/(map|indexed-ladder)(/real_time)?$' \
+  --benchmark_repetitions=5 --benchmark_min_time=1s --benchmark_enable_random_interleaving=true
+```
+
+The `book_updates_and_quotes` cases call `best()` for both sides after every update, using the same predecoded events and original order references as their `book_updates` baselines. `items_per_second` counts updates. For each book, divide one billion by the median `items_per_second` for each case and subtract the update-only result from the update-plus-quote result. The difference estimates the added nanoseconds per update to read and consume both quotes in this workload.
+
+## Compare AMZN ladder windows
+
+```sh
+for base in 0 160000 160000 0; do
+  ./build-benchmarks/itch_replay_bench data/itch/12302019.NASDAQ_ITCH50 AMZN \
+    --ladder-base-cents "$base" \
+    --benchmark_filter='^book_(updates|updates_and_quotes)/(map|indexed-ladder)(/real_time)?$' \
+    --benchmark_repetitions=5 --benchmark_min_time=1s --benchmark_enable_random_interleaving=true
+done
+```
+
+`--ladder-base-cents` moves the $500 window while keeping the number of grid slots fixed. The benchmark reports how many adds and replacements fall on the grid. The map cases run as a control on the same events. The flag also works with the replay and latency executables when running a ladder book.
 
 ## Measure per-order latency
 
@@ -28,7 +53,7 @@ The `book_updates/indexed-ladder` case uses the capture's order references. The 
 python benchmarks/plot_latency.py data/itch/aapl-latency.csv data/itch/aapl-latency-counts.csv data/itch
 ```
 
-The collector times one in eight updates across five passes while applying every event. Dense references are precomputed before sampling. On x86-64 it uses RDTSCP and an invariant timestamp counter. The CSV includes an empty timing measurement for reference.
+The collector times one in eight updates across five passes while applying every event. It reports nearest-rank P50, P99, P99.9, and P99.99 from the measured samples. Dense references are precomputed before sampling. On x86-64 it uses RDTSCP and an invariant timestamp counter. The CSV includes the empty timing measurement and sample count for each percentile.
 
 ## Compare the frame readers
 

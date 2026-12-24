@@ -10,6 +10,7 @@
 namespace itch::cli {
 
 void print_quotes(const BestQuote& bid, const BestQuote& ask);
+void print_replay_diagnostics(const ReplayDiagnostics& diagnostics);
 void print_message_counts(const MessageCounts& counts);
 void print_symbol_replay(
     std::string_view symbol,

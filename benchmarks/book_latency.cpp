@@ -25,6 +25,7 @@
 
 #include <itch/orderbook/apply_order_event.h>
 #include <itch/orderbook/indexed_orderbook.h>
+#include <itch/orderbook/ladder_window.h>
 #include <itch/replay/replay.h>
 
 namespace {
@@ -97,12 +98,14 @@ void print_percentiles(
         throw std::runtime_error{ "No latency samples collected" };
     }
 
-    for (std::size_t permille{ 0 }; permille <= 1000; permille += 10) {
-        // Nearest rank, with the observed minimum at p0 and maximum at p100.
-        const auto rank{ (permille * samples.size() + 999) / 1000 };
-        const auto ticks{ samples[std::max(rank, std::size_t{ 1 }) - 1] };
+    constexpr std::uint64_t basis_points_per_unit{ 10'000 };
+    constexpr std::uint64_t percentiles[]{ 5'000, 9'900, 9'990, 9'999 };
+    for (const auto percentile : percentiles) {
+        // Nearest rank in hundredths of a percent, rounded up to a sample index.
+        const auto rank{ (percentile * samples.size() + basis_points_per_unit - 1) / basis_points_per_unit };
+        const auto ticks{ samples[static_cast<std::size_t>(rank - 1)] };
 
-        std::cout << std::format("{},{:.1f},{:.2f},{}\n", name, permille / 10.0, ticks * tick_ns, samples.size());
+        std::cout << std::format("{},{:.2f},{:.2f},{}\n", name, percentile / 100.0, ticks * tick_ns, samples.size());
     }
 }
 
@@ -196,13 +199,28 @@ void measure_book(
 
 int main(int argc, char* argv[])
 {
-    if (argc != 3 && (argc != 5 || std::string_view{ argv[3] } != "--counts")) {
-        std::cerr << "Usage: itch_replay_latency <itch-file> <symbol> [--counts <csv-file>]\n";
+    if (argc < 3 || (argc - 3) % 2 != 0) {
+        std::cerr << "Usage: itch_replay_latency <itch-file> <symbol> [--counts <csv-file>] [--ladder-base-cents CENTS]\n";
 
         return EXIT_FAILURE;
     }
 
     try {
+        itch::LadderWindow window;
+        const char* counts_path{};
+        for (int index{ 3 }; index < argc; index += 2) {
+            const std::string_view option{ argv[index] };
+            if (option == "--counts") {
+                counts_path = argv[index + 1];
+            }
+            else if (option == "--ladder-base-cents") {
+                window = itch::parse_ladder_base_cents(argv[index + 1]);
+            }
+            else {
+                throw std::invalid_argument{ std::format("Unknown latency option '{}'", option) };
+            }
+        }
+
         std::ifstream input{ argv[1], std::ios::binary };
 
         if (!input) {
@@ -217,9 +235,9 @@ int main(int argc, char* argv[])
 
         std::ofstream counts;
 
-        if (argc == 5) {
+        if (counts_path) {
             counts.exceptions(std::ios::failbit | std::ios::badbit);
-            counts.open(argv[4]);
+            counts.open(counts_path);
             counts << "book,ns,count\n";
         }
 
@@ -240,12 +258,12 @@ int main(int argc, char* argv[])
         write_latency_results("timer", timer_samples, tick_ns, counts);
         measure_book<itch::Orderbook>("map", events, positions, tick_ns, counts);
         measure_book<itch::SortedVectorOrderbook>("sorted-vector", events, positions, tick_ns, counts);
-        measure_book<itch::PriceLadderOrderbook>("price-ladder", events, positions, tick_ns, counts);
-        measure_book<itch::IndexedLadderOrderbook>("indexed-ladder", events, positions, tick_ns, counts);
+        measure_book<itch::PriceLadderOrderbook>("price-ladder", events, positions, tick_ns, counts, window);
+        measure_book<itch::IndexedLadderOrderbook>("indexed-ladder", events, positions, tick_ns, counts, window);
 
         const auto dense_reference_count{ itch::remap_order_references(events) };
         measure_book<itch::DenseIndexedLadderOrderbook>(
-            "indexed-ladder-dense", events, positions, tick_ns, counts, dense_reference_count
+            "indexed-ladder-dense", events, positions, tick_ns, counts, dense_reference_count, window
         );
 
         if (counts.is_open()) {

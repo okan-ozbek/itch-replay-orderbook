@@ -6,6 +6,7 @@
 #define ITCH_REPLAY_ORDERBOOK_ORDERBOOK_H
 
 #include <algorithm>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -67,6 +68,14 @@ public:
         m_table.max_load_factor(0.8f);
     }
 
+    explicit BasicOrderbook(const LadderWindow window)
+        requires std::constructible_from<PriceLevels, LadderWindow>
+        : m_bids{ window }
+        , m_asks{ window }
+    {
+        m_table.max_load_factor(0.8f);
+    }
+
     BasicOrderbook(const BasicOrderbook&) = default;
     BasicOrderbook(BasicOrderbook&&) = default;
     BasicOrderbook& operator=(BasicOrderbook&&) = default;
@@ -109,6 +118,7 @@ public:
     {
         const auto old_order{ m_table.find(old_id) };
         if (old_order == m_table.end()) {
+            ++m_unknown_order_references;
             return;
         }
 
@@ -123,8 +133,12 @@ public:
         }
     }
 
-    [[nodiscard]]
-    BestQuote best(const Side side) const
+    [[nodiscard]] std::size_t unknown_order_references() const noexcept
+    {
+        return m_unknown_order_references;
+    }
+
+    [[nodiscard]] BestQuote best(const Side side) const
     {
         if (side == Side::BID) {
             return best_at(m_bids, side);
@@ -163,6 +177,7 @@ private:
     PriceLevels m_bids{};
     PriceLevels m_asks{};
     OrderIndex m_table{};
+    std::size_t m_unknown_order_references{};
 
     PriceLevels* levels_for(const Side side)
     {
@@ -207,7 +222,9 @@ private:
             levels->try_emplace(order.price).first->second.push_back(order);
         } catch (...) {
             m_table.erase(indexed);
+
             const auto level{ levels->find(order.price) };
+
             if (level != levels->end() && level->second.empty()) {
                 levels->erase(level);
             }
@@ -219,6 +236,7 @@ private:
     {
         const auto indexed_order{ m_table.find(id) };
         if (indexed_order == m_table.end()) {
+            ++m_unknown_order_references;
             return;
         }
 

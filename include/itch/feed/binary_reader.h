@@ -35,6 +35,12 @@ namespace detail {
 
 inline constexpr std::size_t length_prefix_size{ 2 };
 
+enum class FrameTermination
+{
+    END_OF_INPUT,
+    SESSION_END_MARKER
+};
+
 inline std::size_t decode_payload_length(const ByteBuffer length_prefix)
 {
     constexpr std::size_t high_byte_weight{ 256 };
@@ -44,23 +50,25 @@ inline std::size_t decode_payload_length(const ByteBuffer length_prefix)
 }
 
 template <typename Visitor>
-void for_each_frame(const ByteBuffer bytes, Visitor visit)
+FrameTermination for_each_frame(const ByteBuffer bytes, Visitor visit)
 {
     std::size_t offset{};
     while (offset < bytes.size()) {
         const auto payload{ read_frame(bytes, offset) };
         if (payload.empty()) {
-            return;
+            return FrameTermination::SESSION_END_MARKER;
         }
 
         visit(payload);
     }
+
+    return FrameTermination::END_OF_INPUT;
 }
 
 bool read_stream_bytes(std::istream& input, std::span<std::byte> destination);
 
 template <typename Visitor>
-void for_each_frame(std::istream& input, Visitor visit)
+FrameTermination for_each_frame(std::istream& input, Visitor visit)
 {
     std::array<std::byte, length_prefix_size> length_prefix{};
     std::vector<std::byte> buffer;
@@ -72,7 +80,7 @@ void for_each_frame(std::istream& input, Visitor visit)
             }
 
             if (input.gcount() == 0) {
-                return;
+                return FrameTermination::END_OF_INPUT;
             }
 
             throw std::runtime_error{ "Incomplete frame length" };
@@ -81,7 +89,7 @@ void for_each_frame(std::istream& input, Visitor visit)
         const auto payload_length{ decode_payload_length(length_prefix) };
 
         if (payload_length == 0) {
-            return;
+            return FrameTermination::SESSION_END_MARKER;
         }
 
         if (buffer.size() < payload_length) {
@@ -140,7 +148,7 @@ std::optional<ByteBuffer> visit_complete_frames(const ByteBuffer bytes, Visitor&
 void validate_frame_tail(ByteBuffer remaining);
 
 template <typename Visitor>
-void for_each_block_frame(std::istream& input, Visitor visit, const std::size_t block_size = frame_block_size)
+FrameTermination for_each_block_frame(std::istream& input, Visitor visit, const std::size_t block_size = frame_block_size)
 {
     std::vector<std::byte> buffer(frame_block_storage_size(block_size));
     std::size_t carry{};
@@ -152,12 +160,12 @@ void for_each_block_frame(std::istream& input, Visitor visit, const std::size_t 
         const auto remaining{ visit_complete_frames(bytes, visit) };
 
         if (!remaining) {
-            return;
+            return FrameTermination::SESSION_END_MARKER;
         }
 
         if (!full) {
             validate_frame_tail(*remaining);
-            return;
+            return FrameTermination::END_OF_INPUT;
         }
 
         // Keep only the unfinished frame. Views handed to the visitor are valid during its call.
@@ -176,7 +184,7 @@ public:
     {
         std::vector<std::byte> bytes;
         FrameBlockRead read{};
-        std::exception_ptr error;
+        std::exception_ptr error{};
     };
 
     ReadAheadBlocks(std::istream& input, std::size_t storage_size);
@@ -202,7 +210,7 @@ private:
 };
 
 template <typename Visitor>
-void for_each_read_ahead_frame(std::istream& input, Visitor visit, const std::size_t block_size = frame_block_size)
+FrameTermination for_each_read_ahead_frame(std::istream& input, Visitor visit, const std::size_t block_size = frame_block_size)
 {
     ReadAheadBlocks blocks{ input, frame_block_storage_size(block_size) };
     std::vector<std::byte> remainder(frame_block_carry);
@@ -223,12 +231,12 @@ void for_each_read_ahead_frame(std::istream& input, Visitor visit, const std::si
         const auto remaining{ visit_complete_frames(byte_span, visit) };
 
         if (!remaining) {
-            return;
+            return FrameTermination::SESSION_END_MARKER;
         }
 
         if (!read.full) {
             validate_frame_tail(*remaining);
-            return;
+            return FrameTermination::END_OF_INPUT;
         }
 
         carry = remaining->size();
@@ -244,17 +252,15 @@ struct StreamFrameInput
 };
 
 template <typename Visitor>
-void for_each_frame(const StreamFrameInput input, Visitor visit)
+FrameTermination for_each_frame(const StreamFrameInput input, Visitor visit)
 {
     if (input.reader == FrameReader::BLOCK) {
-        for_each_block_frame(input.stream, std::move(visit));
+        return for_each_block_frame(input.stream, std::move(visit));
     }
-    else if (input.reader == FrameReader::READ_AHEAD) {
-        for_each_read_ahead_frame(input.stream, std::move(visit));
+    if (input.reader == FrameReader::READ_AHEAD) {
+        return for_each_read_ahead_frame(input.stream, std::move(visit));
     }
-    else {
-        for_each_frame(input.stream, std::move(visit));
-    }
+    return for_each_frame(input.stream, std::move(visit));
 }
 
 } // namespace detail

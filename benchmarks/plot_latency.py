@@ -12,7 +12,7 @@ BOOKS = {
     "indexed-ladder": ("Indexed ladder", "#6EB59F"),
     "indexed-ladder-dense": ("Indexed ladder (dense)", "#1C698D"),
 }
-PERCENTILES = {0: "Min", 50: "p50", 95: "p95", 99: "p99", 100: "Max"}
+PERCENTILES = {50: "P50", 99: "P99", 99.9: "P99.9", 99.99: "P99.99"}
 BIN_NS = 20
 COUNT_LIMIT_NS = 400
 LEFT, TOP, RIGHT, BOTTOM = 85, 115, 866, 362
@@ -107,7 +107,8 @@ def draw_distribution(counts):
 
 
 def draw_percentiles(percentiles):
-    largest = max(2, *(series[100] for series in percentiles.values()))
+    highest_percentile = max(PERCENTILES)
+    largest = max(2, *(series[highest_percentile] for series in percentiles.values()))
     log_ceiling = math.log10(largest) + 0.18
 
     def y(ns):
@@ -115,7 +116,7 @@ def draw_percentiles(percentiles):
 
     parts = start_chart(
         "Order-update latency percentiles",
-        "Grouped bars compare the minimum, p50, p95, p99 and maximum on a logarithmic nanosecond scale. "
+        "Grouped bars compare P50, P99, P99.9, and P99.99 on a logarithmic nanosecond scale. "
         "Dense order references are prepared before timing.",
         percentiles,
     )
@@ -159,7 +160,7 @@ def main():
     for row in read_csv(args.percentiles):
         book = row["book"]
         if book in percentiles:
-            percentiles[book][int(float(row["percentile"]))] = float(row["ns"])
+            percentiles[book][float(row["percentile"])] = float(row["ns"])
 
     percentiles = {book: values for book, values in percentiles.items() if values}
     counts = {book: [0] * (COUNT_LIMIT_NS // BIN_NS) for book in percentiles}
