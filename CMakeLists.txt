@@ -20,6 +20,8 @@ ADD_LIBRARY(itch_core STATIC
     src/feed/binary_reader.cpp
     src/feed/decode_order_event.cpp
     src/feed/itch_decoder.cpp
+    src/feed/mold_udp64.cpp
+    src/feed/mold_udp64_multicast.cpp
     src/orderbook/order_event.cpp
     src/replay/inspect.cpp
     src/replay/replay.cpp
@@ -28,6 +30,9 @@ ADD_LIBRARY(itch_core STATIC
 TARGET_COMPILE_FEATURES(itch_core PUBLIC cxx_std_23)
 TARGET_INCLUDE_DIRECTORIES(itch_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 TARGET_LINK_LIBRARIES(itch_core PUBLIC Threads::Threads)
+IF(WIN32)
+    TARGET_LINK_LIBRARIES(itch_core PRIVATE ws2_32)
+ENDIF()
 itch_enable_warnings(itch_core)
 
 IF(ITCH_ENABLE_SANITIZERS)

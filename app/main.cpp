@@ -8,6 +8,7 @@
 #include <format>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -32,11 +33,59 @@ std::ifstream open_input(const char* path)
     return input;
 }
 
+int run_multicast(const int argc, char* argv[], const itch::cli::Mode mode)
+{
+    const bool sending{ mode == itch::cli::Mode::MOLD_SEND };
+    const bool has_symbol{ !sending && argc > 4 && !std::string_view{ argv[4] }.starts_with("--") };
+    const int first_option{ sending || has_symbol ? 5 : 4 };
+    if (argc < first_option || (argc - first_option) % 2 != 0) {
+        itch::cli::print_usage(std::cerr);
+        return EXIT_FAILURE;
+    }
+
+    try {
+        const auto options{ itch::cli::parse_multicast_options(argc, argv, first_option, mode) };
+        if (sending) {
+            auto input{ open_input(argv[2]) };
+            const auto session{ options.session.value_or(itch::make_mold_udp64_session("REPLAY")) };
+            itch::MoldUdp64Sender sender{ options.endpoint, options.request_port };
+            sender.send(input, session, { options.packet_delay, options.drop_packet });
+            return EXIT_SUCCESS;
+        }
+
+        itch::MoldUdp64Receiver receiver{ options.endpoint, options.timeout };
+        if (options.request_server) {
+            receiver.recover_from(*options.request_server);
+        }
+        std::cerr << std::format("Joined multicast group {}:{}\n", options.endpoint.group, receiver.port());
+        const auto symbol{ has_symbol ? std::optional<std::string_view>{ argv[4] } : std::nullopt };
+        itch::ReplayDiagnostics diagnostics;
+        const auto book{ itch::replay_mold_udp64(receiver, symbol, options.session, &diagnostics) };
+        const auto bid{ book.best(itch::Side::BID) };
+        const auto ask{ book.best(itch::Side::ASK) };
+
+        if (symbol) {
+            itch::cli::print_symbol_replay(*symbol, {}, bid, ask);
+        } else {
+            itch::cli::print_quotes(bid, ask);
+        }
+        itch::cli::print_replay_diagnostics(diagnostics);
+        return EXIT_SUCCESS;
+    }
+    catch (const std::exception& error) {
+        std::cerr << std::format("MoldUDP64 {} failed: {}\n", sending ? "send" : "receive", error.what());
+        return EXIT_FAILURE;
+    }
+}
+
 } // namespace
 
 int main(const int argc, char* argv[])
 {
     const auto mode{ itch::cli::select_mode(argc, argv) };
+    if (mode == itch::cli::Mode::MOLD_SEND || mode == itch::cli::Mode::MOLD_RECEIVE) {
+        return run_multicast(argc, argv, mode);
+    }
     const bool inspect_mode{ mode == itch::cli::Mode::INSPECT };
     const bool symbol_replay{ mode == itch::cli::Mode::SYMBOL_REPLAY };
     const int first_option{ inspect_mode || symbol_replay ? 3 : 2 };

@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="360" viewBox="0 0 900 360" role="img" aria-labelledby="title description">
+<title id="title">MoldUDP64 packet storage trade-off</title>
+<desc id="description">Paired horizontal bars compare median allocation count and packet storage time for the sender cache and receiver queue with heap and ring-backed payloads.</desc>
+<rect width="900" height="360" rx="8" fill="#ffffff"/>
+<g font-family="Arial, system-ui, sans-serif" fill="#172337">
+<text x="32.00" y="36.00" font-size="24" text-anchor="start" font-weight="700">MoldUDP64 packet storage trade-off</text>
+<text x="32.00" y="61.00" font-size="13" text-anchor="start" font-weight="400">64 dropped + 24 queued · 1 request in flight · Median of 200 trials per mode</text>
+<rect x="32" y="77" width="15" height="10" rx="2" fill="#6277A5"/>
+<text x="54.00" y="87.00" font-size="13" text-anchor="start" font-weight="600">Heap-backed packets</text>
+<rect x="216" y="77" width="15" height="10" rx="2" fill="#11776F"/>
+<text x="238.00" y="87.00" font-size="13" text-anchor="start" font-weight="600">Preallocated ring</text>
+<text x="32.00" y="116.00" font-size="16" text-anchor="start" font-weight="700">Heap allocations</text>
+<path d="M 131.00 132 V 294" stroke="#DFE6EF"/>
+<text x="131.00" y="313.00" font-size="12" text-anchor="middle" font-weight="400">0</text>
+<path d="M 199.00 132 V 294" stroke="#DFE6EF"/>
+<text x="199.00" y="313.00" font-size="12" text-anchor="middle" font-weight="400">50</text>
+<path d="M 267.00 132 V 294" stroke="#DFE6EF"/>
+<text x="267.00" y="313.00" font-size="12" text-anchor="middle" font-weight="400">100</text>
+<path d="M 335.00 132 V 294" stroke="#DFE6EF"/>
+<text x="335.00" y="313.00" font-size="12" text-anchor="middle" font-weight="400">150</text>
+<path d="M 403.00 132 V 294" stroke="#DFE6EF"/>
+<text x="403.00" y="313.00" font-size="12" text-anchor="middle" font-weight="400">200</text>
+<text x="267.00" y="342.00" font-size="13" text-anchor="middle" font-weight="400">Allocations per trial</text>
+<text x="121.00" y="176.50" font-size="13" text-anchor="end" font-weight="600">Sender cache</text>
+<rect x="131" y="157.00" width="247.52" height="13" rx="2" fill="#6277A5"/>
+<text x="384.52" y="167.50" font-size="11" text-anchor="start" font-weight="600">182</text>
+<rect x="131" y="175.00" width="123.76" height="13" rx="2" fill="#11776F"/>
+<text x="260.76" y="185.50" font-size="11" text-anchor="start" font-weight="600">91</text>
+<text x="121.00" y="257.50" font-size="13" text-anchor="end" font-weight="600">Receiver queue</text>
+<rect x="131" y="238.00" width="70.72" height="13" rx="2" fill="#6277A5"/>
+<text x="207.72" y="248.50" font-size="11" text-anchor="start" font-weight="600">52</text>
+<rect x="131" y="256.00" width="35.36" height="13" rx="2" fill="#11776F"/>
+<text x="172.36" y="266.50" font-size="11" text-anchor="start" font-weight="600">26</text>
+<text x="464.00" y="116.00" font-size="16" text-anchor="start" font-weight="700">Time spent storing packets</text>
+<path d="M 563.00 132 V 294" stroke="#DFE6EF"/>
+<text x="563.00" y="313.00" font-size="12" text-anchor="middle" font-weight="400">0</text>
+<path d="M 601.86 132 V 294" stroke="#DFE6EF"/>
+<text x="601.86" y="313.00" font-size="12" text-anchor="middle" font-weight="400">25</text>
+<path d="M 640.71 132 V 294" stroke="#DFE6EF"/>
+<text x="640.71" y="313.00" font-size="12" text-anchor="middle" font-weight="400">50</text>
+<path d="M 679.57 132 V 294" stroke="#DFE6EF"/>
+<text x="679.57" y="313.00" font-size="12" text-anchor="middle" font-weight="400">75</text>
+<path d="M 718.43 132 V 294" stroke="#DFE6EF"/>
+<text x="718.43" y="313.00" font-size="12" text-anchor="middle" font-weight="400">100</text>
+<path d="M 757.29 132 V 294" stroke="#DFE6EF"/>
+<text x="757.29" y="313.00" font-size="12" text-anchor="middle" font-weight="400">125</text>
+<path d="M 796.14 132 V 294" stroke="#DFE6EF"/>
+<text x="796.14" y="313.00" font-size="12" text-anchor="middle" font-weight="400">150</text>
+<path d="M 835.00 132 V 294" stroke="#DFE6EF"/>
+<text x="835.00" y="313.00" font-size="12" text-anchor="middle" font-weight="400">175</text>
+<text x="699.00" y="342.00" font-size="13" text-anchor="middle" font-weight="400">Storage time per trial (µs)</text>
+<text x="553.00" y="176.50" font-size="13" text-anchor="end" font-weight="600">Sender cache</text>
+<rect x="563" y="157.00" width="161.02" height="13" rx="2" fill="#6277A5"/>
+<text x="730.02" y="167.50" font-size="11" text-anchor="start" font-weight="600">103.6</text>
+<rect x="563" y="175.00" width="225.22" height="13" rx="2" fill="#11776F"/>
+<text x="794.22" y="185.50" font-size="11" text-anchor="start" font-weight="600">144.9</text>
+<text x="553.00" y="257.50" font-size="13" text-anchor="end" font-weight="600">Receiver queue</text>
+<rect x="563" y="238.00" width="20.67" height="13" rx="2" fill="#6277A5"/>
+<text x="589.67" y="248.50" font-size="11" text-anchor="start" font-weight="600">13.3</text>
+<rect x="563" y="256.00" width="14.30" height="13" rx="2" fill="#11776F"/>
+<text x="583.30" y="266.50" font-size="11" text-anchor="start" font-weight="600">9.2</text>
+</g>
+</svg>

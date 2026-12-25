@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstddef>
 #include <format>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -98,12 +99,29 @@ BookImplementation parse_book_implementation(const std::string_view book)
     };
 }
 
+int parse_integer(const std::string_view text, const std::string_view name, const int minimum, const int maximum)
+{
+    int number{};
+    const auto last{ text.data() + text.size() };
+    const auto [end, error]{ std::from_chars(text.data(), last, number) };
+    if (error != std::errc{} || end != last || number < minimum || number > maximum) {
+        throw std::invalid_argument{ std::format("{} must be an integer from {} to {}", name, minimum, maximum) };
+    }
+    return number;
+}
+
 } // namespace
 
 Mode select_mode(const int argc, char* argv[])
 {
     if (argc > 1 && std::string_view{ argv[1] } == "--inspect") {
         return Mode::INSPECT;
+    }
+    if (argc > 1 && std::string_view{ argv[1] } == "--mold-send") {
+        return Mode::MOLD_SEND;
+    }
+    if (argc > 1 && std::string_view{ argv[1] } == "--mold-receive") {
+        return Mode::MOLD_RECEIVE;
     }
     if (argc > 2 && !std::string_view{ argv[2] }.starts_with("--")) {
         return Mode::SYMBOL_REPLAY;
@@ -170,12 +188,61 @@ ReplayOptions parse_replay_options(const int argc, char* argv[], const int first
     return options;
 }
 
+MulticastOptions parse_multicast_options(const int argc, char* argv[], const int first_option, const Mode mode)
+{
+    const bool sending{ mode == Mode::MOLD_SEND };
+    const int group_index{ sending ? 3 : 2 };
+    const auto port{ parse_integer(argv[group_index + 1], "UDP port", 1, std::numeric_limits<std::uint16_t>::max()) };
+    MulticastOptions options;
+    options.endpoint.group = argv[group_index];
+    options.endpoint.port = static_cast<std::uint16_t>(port);
+
+    for (int index{ first_option }; index < argc; index += 2) {
+        const std::string_view option{ argv[index] };
+        const std::string_view value{ argv[index + 1] };
+
+        if (option == "--interface") {
+            options.endpoint.interface_address = value;
+        } else if (option == "--session") {
+            options.session = make_mold_udp64_session(value);
+        } else if (sending && option == "--delay-us") {
+            options.packet_delay = std::chrono::microseconds{
+                parse_integer(value, option, 0, std::numeric_limits<int>::max())
+            };
+        } else if (sending && option == "--request-port") {
+            options.request_port = static_cast<std::uint16_t>(
+                parse_integer(value, option, 1, std::numeric_limits<std::uint16_t>::max())
+            );
+        } else if (sending && option == "--drop-packet") {
+            options.drop_packet = static_cast<std::size_t>(parse_integer(value, option, 1, std::numeric_limits<int>::max()));
+        } else if (!sending && option == "--request-server") {
+            const auto separator{ value.find(':') };
+            if (separator == std::string_view::npos || separator == 0) {
+                throw std::invalid_argument{ "--request-server requires IPv4:PORT" };
+            }
+            const auto port{ parse_integer(value.substr(separator + 1), option, 1, std::numeric_limits<std::uint16_t>::max()) };
+            options.request_server = MoldUdp64RequestServer{ std::string{ value.substr(0, separator) }, static_cast<std::uint16_t>(port) };
+        } else if (!sending && option == "--timeout-ms") {
+            options.timeout = std::chrono::milliseconds{
+                parse_integer(value, option, 1, std::numeric_limits<int>::max())
+            };
+        } else {
+            throw std::invalid_argument{ std::format("Unknown multicast option '{}'", option) };
+        }
+    }
+    return options;
+}
+
 void print_usage(std::ostream& output)
 {
     output << std::format(
         "Usage: itch_replay <itch-file> [symbol [--book {}]\n"
         "[--ladder-base-cents CENTS] [--at HH:MM[:SS]]...] [--reader block|per-frame|read-ahead]\n"
-        "itch_replay --inspect <itch-file> [--reader block|per-frame|read-ahead]\n",
+        "itch_replay --inspect <itch-file> [--reader block|per-frame|read-ahead]\n"
+        "itch_replay --mold-send <itch-file> <group> <port> [--interface IPv4] [--session NAME]\n"
+        "    [--delay-us N] [--request-port PORT] [--drop-packet N]\n"
+        "itch_replay --mold-receive <group> <port> [symbol] [--interface IPv4] [--session NAME]\n"
+        "    [--timeout-ms N] [--request-server IPv4:PORT]\n",
         book_names("|", "|")
     );
 }
