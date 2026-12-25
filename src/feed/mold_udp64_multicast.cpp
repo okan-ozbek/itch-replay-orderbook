@@ -23,6 +23,7 @@
 
 #include <itch/feed/binary_reader.h>
 
+#include "mold_udp64_packet_ring.h"
 #include "mold_udp64_wire.h"
 
 namespace itch {
@@ -35,6 +36,7 @@ constexpr std::chrono::milliseconds request_interval{ 100 };
 constexpr std::chrono::milliseconds end_marker_interval{ 200 };
 constexpr std::chrono::seconds end_of_session_grace{ 2 };
 using Clock = std::chrono::steady_clock;
+using detail::PacketRing;
 
 #ifdef _WIN32
 using NativeSocket = SOCKET;
@@ -274,18 +276,34 @@ void check_sequence_range(const std::uint64_t sequence, const std::uint16_t coun
 struct MessageBlocks
 {
     std::uint16_t count;
-    std::vector<std::byte> bytes;
+    bool recovered;
+    std::size_t slot;
+    std::vector<std::byte> heap;
+    ByteBuffer bytes;
 
-    MessageBlocks(const std::uint16_t count, const ByteBuffer blocks)
-        : count{ count }, bytes(blocks.begin(), blocks.end())
-    {}
+    MessageBlocks(const std::uint16_t count, const ByteBuffer blocks, PacketRing& ring, const bool recovered = false)
+        : count{ count }, recovered{ recovered }, slot{ ring.acquire(blocks.size()) }
+    {
+        if (slot == PacketRing::no_slot) {
+            heap.assign(blocks.begin(), blocks.end());
+            bytes = heap;
+        } else {
+            bytes = ring.store(slot, blocks);
+        }
+    }
+
+    MessageBlocks(const MessageBlocks&) = delete;
+    MessageBlocks& operator=(const MessageBlocks&) = delete;
+
+    [[nodiscard]] std::size_t heap_allocations() const { return 1 + !heap.empty(); }
 };
 
 class ReceiveSequence
 {
 public:
-    explicit ReceiveSequence(const std::function<void(ByteBuffer)>& visit)
-        : m_visit{ visit }
+    ReceiveSequence(const std::function<void(ByteBuffer)>& visit, const MoldUdp64RecoveryOptions options)
+        : m_visit{ visit }, m_profile{ options.profile }, m_request_window{ options.request_window }
+        , m_storage{ options.storage == MoldUdp64PacketStorage::RING ? pending_packet_limit : 0 }
     {}
 
     [[nodiscard]] std::uint64_t next() const { return m_next; }
@@ -293,12 +311,117 @@ public:
     [[nodiscard]] bool finished() const { return m_end == m_next; }
     [[nodiscard]] MoldUdp64RecoveryStats stats() const { return m_stats; }
 
-    void request(const UdpSocket& socket, const MoldUdp64Session& session)
+    Clock::time_point request(
+        const UdpSocket& socket, const MoldUdp64Session& session, const Clock::time_point now,
+        const Clock::time_point serial_retry
+    )
     {
+        if (m_request_window == 1) {
+            if (now < serial_retry) {
+                return serial_retry;
+            }
+            request_serial(socket, session);
+            return now + request_interval;
+        }
+
+        const auto started{ m_profile ? Clock::now() : Clock::time_point{} };
+        auto requests{ std::span{ m_in_flight }.first(m_request_window) };
+        for (auto& range : requests) {
+            if (range.active() && range.first < m_next) {
+                range.advance(m_next);
+            }
+        }
+
+        auto cursor{ m_next };
+        auto pending{ m_pending.begin() };
+        for (auto& free : requests) {
+            if (free.active()) {
+                continue;
+            }
+            while (cursor < m_high_water) {
+                while (pending != m_pending.end() && pending->first <= cursor) {
+                    cursor = std::max(cursor, pending->first + pending->second.count);
+                    ++pending;
+                }
+                auto limit{ pending == m_pending.end() ? m_high_water : pending->first };
+                const auto before{ cursor };
+                for (const auto& range : requests) {
+                    if (range.active() && range.first <= cursor && cursor < range.end) {
+                        cursor = range.end;
+                    } else if (range.active() && range.first > cursor) {
+                        limit = std::min(limit, range.first);
+                    }
+                }
+                if (before == cursor && cursor < limit) {
+                    // A reply may fit fewer messages, in which case the slot re-requests the remainder.
+                    constexpr std::uint64_t messages_per_request{ 98 };
+                    free = { cursor, cursor + std::min(limit - cursor, messages_per_request) };
+                    cursor = free.end;
+                    break;
+                }
+            }
+        }
+
+        auto next_retry{ Clock::time_point::max() };
+        for (auto& range : requests) {
+            if (!range.active()) {
+                continue;
+            }
+            if (now >= range.retry_at) {
+                const auto count{ static_cast<std::uint16_t>(range.end - range.first) };
+                if (socket.send(encode_mold_udp64_request({ session, range.first, count }), nullptr, true)) {
+                    ++m_stats.requests_sent;
+                    if (m_profile) {
+                        m_profile->retries_sent += range.sent_at.has_value();
+                        range.sent_at = Clock::now();
+                    }
+                }
+                range.retry_at = now + request_interval;
+            }
+            next_retry = std::min(next_retry, range.retry_at);
+        }
+        if (m_profile) {
+            m_profile->request_work += Clock::now() - started;
+            const auto sent{ std::ranges::count_if(requests, [](const auto& range) { return range.active() && range.sent_at; }) };
+            m_profile->peak_requests_in_flight = std::max(m_profile->peak_requests_in_flight, static_cast<std::size_t>(sent));
+        }
+        return next_retry;
+    }
+
+    void request_serial(const UdpSocket& socket, const MoldUdp64Session& session)
+    {
+        const auto started{ m_profile ? Clock::now() : Clock::time_point{} };
         const auto limit{ m_pending.empty() ? m_high_water : m_pending.begin()->first };
         const auto count{ std::min<std::uint64_t>(limit - m_next, std::numeric_limits<std::uint16_t>::max()) };
-        if (socket.send(encode_mold_udp64_request({ session, m_next, static_cast<std::uint16_t>(count) }), nullptr, true)) {
+        const auto sent{ socket.send(encode_mold_udp64_request({ session, m_next, static_cast<std::uint16_t>(count) }), nullptr, true) };
+        if (sent) {
             ++m_stats.requests_sent;
+        }
+        if (m_profile) {
+            const auto finished{ Clock::now() };
+            m_profile->request_work += finished - started;
+            if (sent) {
+                m_profile->retries_sent += m_profile_request && m_profile_request->first == m_next;
+                m_profile_request = { m_next, finished };
+                m_profile->peak_requests_in_flight = 1;
+            }
+        }
+    }
+
+    void observe_reply(const std::uint64_t sequence, const Clock::time_point received)
+    {
+        if (m_profile_request && m_profile_request->first == sequence) {
+            m_profile->reply_turnaround += received - m_profile_request->second;
+            ++m_profile->matched_replies;
+            m_profile_request.reset();
+        }
+        for (auto& range : std::span{ m_in_flight }.first(m_request_window)) {
+            if (range.active() && range.first == sequence && range.sent_at) {
+                m_profile->reply_turnaround += received - *range.sent_at;
+                ++m_profile->matched_replies;
+                range.sent_at.reset();
+                break;
+            }
         }
     }
 
@@ -335,23 +458,31 @@ public:
         }
         if (packet.sequence > m_next) {
             if (packet.message_blocks.size() <= pending_packet_limit - m_pending_bytes) {
-                const auto [entry, inserted]{ m_pending.try_emplace(packet.sequence, count, packet.message_blocks) };
+                const auto started{ m_profile ? Clock::now() : Clock::time_point{} };
+                const auto [entry, inserted]{
+                    m_pending.try_emplace(packet.sequence, count, packet.message_blocks, m_storage, recovered)
+                };
                 if (inserted) {
                     m_pending_bytes += entry->second.bytes.size();
+                    if (m_profile) {
+                        auto& storage{ m_profile->pending_packets };
+                        storage.store_time += Clock::now() - started;
+                        ++storage.packets_stored;
+                        storage.heap_allocations += entry->second.heap_allocations();
+                        storage.bytes_copied += entry->second.bytes.size();
+                    }
                 }
+                acknowledge(packet.sequence, packet.sequence + entry->second.count);
             }
             return;
         }
 
-        const auto before{ m_next };
-        apply(packet.sequence, end, packet.message_blocks);
-        if (recovered) {
-            m_stats.messages_recovered += static_cast<std::size_t>(m_next - before);
-        }
+        apply(packet.sequence, end, packet.message_blocks, recovered);
         while (!m_pending.empty() && m_pending.begin()->first <= m_next) {
             const auto& [sequence, blocks]{ *m_pending.begin() };
-            apply(sequence, sequence + blocks.count, blocks.bytes);
+            apply(sequence, sequence + blocks.count, blocks.bytes, blocks.recovered);
             m_pending_bytes -= blocks.bytes.size();
+            m_storage.release(blocks.slot);
             m_pending.erase(m_pending.begin());
         }
         if (m_gap_started && !has_gap()) {
@@ -361,11 +492,39 @@ public:
     }
 
 private:
-    void apply(const std::uint64_t first, const std::uint64_t end, const ByteBuffer blocks)
+    struct InFlight
+    {
+        std::uint64_t first{};
+        std::uint64_t end{};
+        Clock::time_point retry_at{ Clock::time_point::min() };
+        std::optional<Clock::time_point> sent_at{};
+
+        [[nodiscard]] bool active() const { return first < end; }
+
+        void advance(const std::uint64_t received_end)
+        {
+            first = std::min(received_end, end);
+            retry_at = Clock::time_point::min();
+            sent_at.reset();
+        }
+    };
+
+    void acknowledge(const std::uint64_t first, const std::uint64_t end)
+    {
+        for (auto& range : std::span{ m_in_flight }.first(m_request_window)) {
+            if (range.active() && first <= range.first && range.first < end) {
+                range.advance(end);
+            }
+        }
+    }
+
+    void apply(const std::uint64_t first, const std::uint64_t end, const ByteBuffer blocks, const bool recovered)
     {
         if (end <= m_next) {
             return;
         }
+        const bool profile{ m_profile && m_gap_started };
+        const auto started{ profile ? Clock::now() : Clock::time_point{} };
         std::size_t offset{};
         for (auto sequence{ first }; sequence < end; ++sequence) {
             const auto payload{ read_frame(blocks, offset) };
@@ -373,13 +532,24 @@ private:
                 m_visit(payload);
             }
         }
+        if (recovered) {
+            m_stats.messages_recovered += static_cast<std::size_t>(end - std::max(first, m_next));
+        }
         m_next = end;
+        if (profile) {
+            m_profile->book_catch_up += Clock::now() - started;
+        }
     }
 
     const std::function<void(ByteBuffer)>& m_visit;
+    MoldUdp64RecoveryProfile* m_profile;
+    std::size_t m_request_window;
+    std::array<InFlight, MoldUdp64RecoveryOptions::max_request_window> m_in_flight;
+    std::optional<std::pair<std::uint64_t, Clock::time_point>> m_profile_request;
     std::uint64_t m_next{ 1 };
     std::uint64_t m_high_water{ 1 };
     std::optional<std::uint64_t> m_end;
+    PacketRing m_storage;
     std::map<std::uint64_t, MessageBlocks> m_pending;
     std::size_t m_pending_bytes{};
     std::optional<Clock::time_point> m_gap_started;
@@ -389,13 +559,25 @@ private:
 class ReplayCache
 {
 public:
+    ReplayCache(const MoldUdp64PacketStorage storage, MoldUdp64StorageProfile* profile)
+        : m_profile{ profile }, m_storage{ storage == MoldUdp64PacketStorage::RING ? MoldUdp64Sender::replay_cache_capacity : 0 }
+    {}
+
     void remember(const std::uint64_t sequence, const std::uint16_t count, const ByteBuffer blocks)
     {
-        m_packets.try_emplace(sequence, count, blocks);
+        const auto started{ m_profile ? Clock::now() : Clock::time_point{} };
+        const auto allocations{ m_packets.try_emplace(sequence, count, blocks, m_storage).first->second.heap_allocations() };
         m_bytes += blocks.size();
         while (m_bytes > MoldUdp64Sender::replay_cache_capacity) {
             m_bytes -= m_packets.begin()->second.bytes.size();
+            m_storage.release(m_packets.begin()->second.slot);
             m_packets.erase(m_packets.begin());
+        }
+        if (m_profile) {
+            m_profile->store_time += Clock::now() - started;
+            ++m_profile->packets_stored;
+            m_profile->heap_allocations += allocations;
+            m_profile->bytes_copied += blocks.size();
         }
     }
 
@@ -442,6 +624,8 @@ public:
     }
 
 private:
+    MoldUdp64StorageProfile* m_profile;
+    PacketRing m_storage;
     std::map<std::uint64_t, MessageBlocks> m_packets;
     std::size_t m_bytes{};
 };
@@ -453,6 +637,7 @@ class MoldUdp64Receiver::Socket : public UdpSocket
 public:
     in_addr interface_address{};
     std::optional<UdpSocket> requests;
+    MoldUdp64RecoveryOptions options{};
 };
 
 MoldUdp64Receiver::MoldUdp64Receiver(
@@ -487,8 +672,11 @@ std::uint16_t MoldUdp64Receiver::port() const
     return m_socket->port();
 }
 
-void MoldUdp64Receiver::recover_from(const MoldUdp64RequestServer& server)
+void MoldUdp64Receiver::recover_from(const MoldUdp64RequestServer& server, const MoldUdp64RecoveryOptions options)
 {
+    if (options.request_window == 0 || options.request_window > MoldUdp64RecoveryOptions::max_request_window) {
+        throw std::invalid_argument{ "MoldUDP64 recovery request window must be between 1 and 4" };
+    }
     const auto address{ parse_ipv4(server.address) };
     const auto host{ ntohl(address.s_addr) };
     if (host == 0 || host >= 0xe0000000 || server.port == 0) {
@@ -499,6 +687,7 @@ void MoldUdp64Receiver::recover_from(const MoldUdp64RequestServer& server)
     try {
         requests.bind_to(make_address(m_socket->interface_address, 0));
         requests.connect_to(make_address(address, server.port));
+        m_socket->options = options;
     }
     catch (...) {
         m_socket->requests.reset();
@@ -513,7 +702,12 @@ MoldUdp64RecoveryStats MoldUdp64Receiver::receive(
 {
     std::array<std::byte, udp_payload_limit> buffer;
     const auto* requests{ m_socket->requests ? &*m_socket->requests : nullptr };
-    ReceiveSequence sequence{ visit };
+    const auto options{ requests ? m_socket->options : MoldUdp64RecoveryOptions{} };
+    auto* profile{ options.profile };
+    if (profile) {
+        *profile = {};
+    }
+    ReceiveSequence sequence{ visit, options };
     auto deadline{ Clock::now() + m_timeout };
     auto retry_at{ Clock::time_point::min() };
 
@@ -526,18 +720,26 @@ MoldUdp64RecoveryStats MoldUdp64Receiver::receive(
             }
             throw std::runtime_error{ "Timed out waiting for a MoldUDP64 packet" };
         }
-        if (recovering && now >= retry_at) {
-            sequence.request(*requests, *expected_session);
-            retry_at = now + request_interval;
+        if (recovering) {
+            retry_at = sequence.request(*requests, *expected_session, now, retry_at);
         }
+        const bool profile_wait{ profile && recovering };
+        const auto wait_started{ profile_wait ? Clock::now() : Clock::time_point{} };
         const auto* ready{ requests
             ? m_socket->readable_until(recovering ? std::min(deadline, retry_at) : deadline, requests)
             : m_socket.get() };
         if (!ready) {
+            if (profile_wait) {
+                profile->socket_wait += Clock::now() - wait_started;
+            }
             continue;
         }
         const bool recovered{ ready == requests };
         const auto datagram{ ready->receive(buffer, nullptr, recovered) };
+        const auto received{ profile_wait ? Clock::now() : Clock::time_point{} };
+        if (profile_wait) {
+            profile->socket_wait += received - wait_started;
+        }
         if (!datagram) {
             if (!requests) {
                 throw std::runtime_error{ "Timed out waiting for a MoldUDP64 packet" };
@@ -553,6 +755,9 @@ MoldUdp64RecoveryStats MoldUdp64Receiver::receive(
         }
         if (*expected_session != packet.session) {
             throw std::runtime_error{ "Unexpected MoldUDP64 session" };
+        }
+        if (profile_wait && recovered) {
+            sequence.observe_reply(packet.sequence, received);
         }
         const auto before{ sequence.next() };
         sequence.ingest(packet, recovered, requests != nullptr);
@@ -608,14 +813,18 @@ void MoldUdp64Sender::send(
         throw std::invalid_argument{ "MoldUDP64 sender requires a nonnegative packet delay" };
     }
 
-    ReplayCache cache;
+    if (options.storage_profile) {
+        *options.storage_profile = {};
+    }
     const auto* requests{ m_sockets->requests ? &*m_sockets->requests : nullptr };
+    ReplayCache cache{ requests ? options.storage : MoldUdp64PacketStorage::HEAP, options.storage_profile };
     std::array<std::byte, udp_payload_limit> request_buffer;
+    std::size_t requests_received{};
     const auto serve_request = [&] {
         sockaddr_in peer{};
         const auto datagram{ requests->receive(request_buffer, &peer, true) };
         const auto request{ datagram ? decode_mold_udp64_request(*datagram) : std::nullopt };
-        if (request && request->session == session) {
+        if (request && request->session == session && ++requests_received != options.unanswered_request) {
             cache.reply(*request, *requests, peer);
         }
     };

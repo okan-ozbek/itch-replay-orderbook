@@ -71,6 +71,19 @@ Each sample starts when the receiver detects the gap and ends when it has applie
 
 Every trial checks the final best quotes and both populated price levels against file replay. A transport or book mismatch ends the run with an error.
 
+### Compare request windows and packet storage
+
+```sh
+./build-benchmarks/itch_mold_recovery_latency tests/fixtures/multi-symbol.itch 400 8 --compare
+./build-benchmarks/itch_mold_recovery_latency tests/fixtures/multi-symbol.itch 200 64 --queued 24 --compare
+```
+
+`--compare` interleaves four configurations using one or four in-flight requests and heap or ring-backed packet storage. The four-request mode reserves non-overlapping sequence ranges and re-requests a range's remaining messages after a partial reply. `--queued` appends later packets after the reordered pair to exercise the receiver's pending storage.
+
+The CSV reports gap recovery, request preparation and send time, socket wait, and time applying the book's updates. Reply turnaround runs from the last successful send of a range to the matching unicast datagram. The turnaround metric takes percentiles over the per-trial mean of matched replies. With requests in flight together, individual turnaround intervals can overlap.
+
+The storage counters cover sender cache and receiver pending-packet insertion. They report time spent storing packets, packet counts, per-packet heap allocations, and payload bytes copied. Ring mode reserves slots before replay and retains heap fallback for larger packets or exhausted slots. Both modes retain the ordered indexes and copy retained payloads. Storage setup and the sender's shutdown wait are outside the gap timer.
+
 ## Compare the frame readers
 
 ```powershell

@@ -54,6 +54,36 @@ struct MoldUdp64RequestServer
     std::uint16_t port{};
 };
 
+struct MoldUdp64StorageProfile
+{
+    std::size_t packets_stored{};
+    std::size_t heap_allocations{};
+    std::size_t bytes_copied{};
+    std::chrono::nanoseconds store_time{};
+};
+
+struct MoldUdp64RecoveryProfile
+{
+    std::chrono::nanoseconds request_work{};
+    std::chrono::nanoseconds reply_turnaround{};
+    std::size_t matched_replies{};
+    std::size_t peak_requests_in_flight{};
+    std::size_t retries_sent{};
+    std::chrono::nanoseconds socket_wait{};
+    std::chrono::nanoseconds book_catch_up{};
+    MoldUdp64StorageProfile pending_packets;
+};
+
+enum class MoldUdp64PacketStorage { HEAP, RING };
+
+struct MoldUdp64RecoveryOptions
+{
+    static constexpr std::size_t max_request_window{ 4 };
+    std::size_t request_window{ 1 };
+    MoldUdp64PacketStorage storage{ MoldUdp64PacketStorage::HEAP };
+    MoldUdp64RecoveryProfile* profile{};
+};
+
 struct MoldUdp64RecoveryStats
 {
     std::size_t requests_sent{};
@@ -73,7 +103,8 @@ public:
     ~MoldUdp64Receiver();
 
     [[nodiscard]] std::uint16_t port() const;
-    void recover_from(const MoldUdp64RequestServer& server);
+    // Keep an optional profile alive through receive(), which resets and fills it.
+    void recover_from(const MoldUdp64RequestServer& server, MoldUdp64RecoveryOptions options = {});
 
     // Consumes one complete session from sequence 1. Payload views are valid during the callback.
     MoldUdp64RecoveryStats receive(
@@ -92,6 +123,9 @@ struct MoldUdp64SendOptions
     std::chrono::microseconds packet_delay{};
     std::size_t drop_packet{}; // One-based data packet number. Zero sends every packet.
     std::stop_token stop_after_session{}; // Ends the post-session re-request window early.
+    MoldUdp64PacketStorage storage{ MoldUdp64PacketStorage::HEAP };
+    MoldUdp64StorageProfile* storage_profile{}; // Written by the sender during send().
+    std::size_t unanswered_request{}; // One-based request to leave unanswered for loss tests.
 };
 
 class MoldUdp64Sender

@@ -27,17 +27,28 @@ inline constexpr std::array<std::size_t, 3> default_mold_recovery_bursts{ 1, 3, 
 struct MoldRecoveryScenario
 {
     std::size_t burst_packets;
+    std::size_t queued_packets;
     std::string capture;
 };
 
-inline MoldRecoveryScenario make_mold_recovery_scenario(const char* fixture_path, const std::size_t burst_packets)
+struct MoldRecoveryTrial
+{
+    std::chrono::nanoseconds latency;
+    std::size_t requests_sent;
+    MoldUdp64RecoveryProfile receiver;
+    MoldUdp64StorageProfile sender;
+};
+
+inline MoldRecoveryScenario make_mold_recovery_scenario(
+    const char* fixture_path, const std::size_t burst_packets, const std::size_t queued_packets = 0
+)
 {
     constexpr std::size_t packet_blocks_capacity{ MoldUdp64Sender::packet_size_limit - mold_udp64_header_size };
     // Keep room for the packet before the gap and both reordered packets.
     constexpr std::size_t max_burst{ MoldUdp64Sender::replay_cache_capacity / packet_blocks_capacity - 3 };
-    if (burst_packets == 0 || burst_packets > max_burst) {
+    if (burst_packets == 0 || queued_packets > max_burst || burst_packets > max_burst - queued_packets) {
         throw std::invalid_argument{
-            std::format("Burst size must be from 1 to {} packets to fit the sender replay cache", max_burst)
+            std::format("Burst must be positive and the burst plus queued packets must fit within {} packets", max_burst)
         };
     }
 
@@ -91,10 +102,16 @@ inline MoldRecoveryScenario make_mold_recovery_scenario(const char* fixture_path
     }
     append_packet({ second_add });
     append_packet({ second_execution });
-    return { burst_packets, std::move(capture) };
+    for (std::size_t index{}; index < queued_packets; ++index) {
+        append_packet({});
+    }
+    return { burst_packets, queued_packets, std::move(capture) };
 }
 
-inline std::chrono::nanoseconds run_mold_recovery_scenario(const MoldRecoveryScenario& scenario)
+inline MoldRecoveryTrial run_mold_recovery_scenario(
+    const MoldRecoveryScenario& scenario, const std::size_t request_window = 1,
+    const MoldUdp64PacketStorage storage = MoldUdp64PacketStorage::HEAP, const std::size_t unanswered_request = 0
+)
 {
     std::istringstream file{ scenario.capture };
     ReplayDiagnostics file_diagnostics;
@@ -107,15 +124,23 @@ inline std::chrono::nanoseconds run_mold_recovery_scenario(const MoldRecoverySce
     constexpr auto upstream_group{ "239.255.42.98" };
     const MulticastRelay relay{ upstream_group, downstream };
     MoldUdp64Sender sender{ { upstream_group, relay.upstream_port(), "127.0.0.1" }, 0 };
-    receiver.recover_from({ "127.0.0.1", *sender.request_port() });
+    MoldUdp64RecoveryProfile receiver_profile;
+    MoldUdp64StorageProfile sender_profile;
+    receiver.recover_from(
+        { "127.0.0.1", *sender.request_port() },
+        { .request_window = request_window, .storage = storage, .profile = &receiver_profile }
+    );
 
     std::istringstream outgoing{ scenario.capture };
     const auto session{ make_mold_udp64_session("TEST") };
     std::stop_source stop;
     auto sending{ std::async(std::launch::async, [&] {
         // Pace larger captures while the relay stages them, before recovery timing begins.
-        const auto delay{ std::chrono::microseconds{ scenario.burst_packets > 32 ? 50 : 0 } };
-        sender.send(outgoing, session, { .packet_delay = delay, .stop_after_session = stop.get_token() });
+        const auto delay{ std::chrono::microseconds{ scenario.burst_packets + scenario.queued_packets > 32 ? 50 : 0 } };
+        sender.send(outgoing, session, {
+            .packet_delay = delay, .stop_after_session = stop.get_token(), .storage = storage, .storage_profile = &sender_profile,
+            .unanswered_request = unanswered_request
+        });
     }) };
 
     const auto heartbeat{ relay.receive() };
@@ -142,6 +167,11 @@ inline std::chrono::nanoseconds run_mold_recovery_scenario(const MoldRecoverySce
     const auto add_packet{ receive_data() };
     const auto reordered_messages{ next_sequence - first_missing - dropped_messages };
     const auto execute_packet{ receive_data() };
+    std::vector<std::vector<std::byte>> queued;
+    queued.reserve(scenario.queued_packets);
+    for (std::size_t index{}; index < scenario.queued_packets; ++index) {
+        queued.push_back(receive_data());
+    }
     const auto end_marker{ relay.receive() };
     const auto end{ decode_mold_udp64_packet(end_marker) };
     if (end.count != mold_udp64_end_of_session || end.sequence != next_sequence) {
@@ -153,6 +183,9 @@ inline std::chrono::nanoseconds run_mold_recovery_scenario(const MoldRecoverySce
     relay.forward(before_gap);
     relay.forward(execute_packet);
     relay.forward(add_packet);
+    for (const auto& packet : queued) {
+        relay.forward(packet);
+    }
     relay.forward(end_marker);
 
     ReplayDiagnostics diagnostics;
@@ -192,7 +225,7 @@ inline std::chrono::nanoseconds run_mold_recovery_scenario(const MoldRecoverySce
         !recovery.last_recovery_latency || recovery.last_recovery_latency->count() <= 0) {
         throw std::runtime_error{ "Expected timed unicast recovery of the dropped packets" };
     }
-    return *recovery.last_recovery_latency;
+    return { *recovery.last_recovery_latency, recovery.requests_sent, receiver_profile, sender_profile };
 }
 
 } // namespace itch::test

@@ -1,4 +1,5 @@
 #include "mold_udp64_recovery_scenario.h"
+#include "../src/feed/mold_udp64_packet_ring.h"
 
 #include <array>
 #include <chrono>
@@ -203,6 +204,51 @@ TEST_CASE("MoldUDP64 recovers consecutive packet loss followed by reordered deli
     for (const auto burst : itch::test::default_mold_recovery_bursts) {
         CAPTURE(burst);
         const auto scenario{ itch::test::make_mold_recovery_scenario("fixtures/multi-symbol.itch", burst) };
-        CHECK(itch::test::run_mold_recovery_scenario(scenario) > std::chrono::nanoseconds::zero());
+        const auto trial{ itch::test::run_mold_recovery_scenario(scenario) };
+        CHECK(trial.latency > std::chrono::nanoseconds::zero());
+        CHECK(trial.receiver.matched_replies >= burst);
+    }
+}
+
+TEST_CASE("MoldUDP64 recovers overlapping traffic with a request window and packet ring", "[MoldUDP64][Multicast]")
+{
+    const auto scenario{ itch::test::make_mold_recovery_scenario("fixtures/multi-symbol.itch", 8, 24) };
+    const auto trial{ itch::test::run_mold_recovery_scenario(scenario, 4, itch::MoldUdp64PacketStorage::RING) };
+    CHECK(trial.receiver.peak_requests_in_flight == 4);
+    CHECK(trial.sender.heap_allocations == trial.sender.packets_stored);
+    CHECK(trial.receiver.pending_packets.heap_allocations == trial.receiver.pending_packets.packets_stored);
+}
+
+TEST_CASE("MoldUDP64 retries an unanswered range while later replies are in flight", "[MoldUDP64][Multicast]")
+{
+    const auto scenario{ itch::test::make_mold_recovery_scenario("fixtures/multi-symbol.itch", 8) };
+    const auto trial{ itch::test::run_mold_recovery_scenario(scenario, 4, itch::MoldUdp64PacketStorage::RING, 1) };
+    CHECK(trial.receiver.peak_requests_in_flight == 4);
+    CHECK(trial.receiver.retries_sent > 0);
+}
+
+TEST_CASE("MoldUDP64 packet ring recycles released slots without overwriting live packets", "[MoldUDP64]")
+{
+    using itch::detail::PacketRing;
+    constexpr auto capacity{ itch::detail::packet_blocks_capacity };
+    PacketRing ring{ 2 * capacity };
+    constexpr std::array first{ std::byte{ 1 } };
+    constexpr std::array second{ std::byte{ 2 } };
+    const auto left{ ring.acquire(first.size()) };
+    const auto right{ ring.acquire(second.size()) };
+    REQUIRE(left != PacketRing::no_slot);
+    REQUIRE(right != PacketRing::no_slot);
+    REQUIRE(left != right);
+    ring.store(left, first);
+    const auto live{ ring.store(right, second) };
+    CHECK(ring.acquire(first.size()) == PacketRing::no_slot);
+
+    for (int wrap{}; wrap < 4; ++wrap) {
+        ring.release(left);
+        REQUIRE(ring.acquire(capacity + 1) == PacketRing::no_slot);
+        const auto reused{ ring.acquire(first.size()) };
+        REQUIRE(reused == left);
+        CHECK(ring.store(reused, first).front() == first.front());
+        CHECK(live.front() == second.front());
     }
 }
