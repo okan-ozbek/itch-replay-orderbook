@@ -100,3 +100,11 @@ foreach ($reader in 'per-frame', 'block', 'read-ahead') {
 Warm up each reader, alternate the order over repeated runs, and compare median wall time. Add `--at 10:00 --at 12:00` to check quote parity separately. Checkpoints use Eastern Time.
 
 To compare full-file streaming and dense replay, keep `--reader read-ahead` fixed and alternate `--book indexed-ladder` and `--book indexed-ladder-dense`. Take five measurements per mode after warming the file cache. Each process reads the capture, and dense mode buffers and remaps the selected updates during the measurement.
+
+## Run the book and latency suite together
+
+```powershell
+./benchmarks/run_book_suite.ps1 -BuildDirectory ./build-benchmarks -Capture ./data/itch/12302019.NASDAQ_ITCH50 -OutputDirectory ./build-benchmarks/book-profile -Cpu 8
+```
+
+The script records the Git revision and build with the results. It runs every registered AAPL update benchmark, both AMZN ladder windows with the map control, and the per-update latency collector. For a separate CPU sampling trace, add `-Trace` in an elevated PowerShell. Open the ETL in Windows Performance Analyzer and filter CPU samples to `itch_replay_latency.exe`. The untraced CSV is the latency reference. Sampled stacks identify where CPU time accumulates, while the CSV describes the measured latency distribution. [Windows Performance Recorder command-line options](https://learn.microsoft.com/en-us/windows-hardware/test/wpt/wpr-command-line-options)

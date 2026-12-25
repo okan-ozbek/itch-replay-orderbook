@@ -47,3 +47,24 @@ jobs:
         run: cmake --build build --config Debug --parallel
       - name: Test
         run: ctest --test-dir build -C Debug --output-on-failure --no-tests=error
+
+  thread-sanitizer:
+    name: ThreadSanitizer
+    runs-on: ubuntu-24.04
+    env:
+      CXX: clang++-18
+      TSAN_OPTIONS: halt_on_error=1
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - name: Install ThreadSanitizer runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libclang-rt-18-dev
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -DITCH_ENABLE_TSAN=ON
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test live feed and queue
+        run: ctest --test-dir build --output-on-failure --no-tests=error -R 'SPSC|live'

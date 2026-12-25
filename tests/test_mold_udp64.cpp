@@ -1,5 +1,6 @@
 #include "mold_udp64_recovery_scenario.h"
 #include "../src/feed/mold_udp64_packet_ring.h"
+#include "../src/replay/spsc_queue.h"
 
 #include <array>
 #include <chrono>
@@ -196,7 +197,7 @@ TEST_CASE("MoldUDP64 fails replay when an advertised gap cannot be recovered", "
     const auto session{ itch::make_mold_udp64_session("TEST") };
     itch::MoldUdp64Sender{ endpoint }.send(outgoing, session, { .drop_packet = 1 });
 
-    CHECK_THROWS_WITH(itch::replay_mold_udp64(receiver, "ALPHA", session), "Timed out recovering MoldUDP64 sequence 1");
+    CHECK_THROWS_AS(itch::replay_mold_udp64(receiver, "ALPHA", session), itch::MoldUdp64GapError);
 }
 
 TEST_CASE("MoldUDP64 recovers consecutive packet loss followed by reordered delivery", "[MoldUDP64][Multicast]")
@@ -251,4 +252,121 @@ TEST_CASE("MoldUDP64 packet ring recycles released slots without overwriting liv
         CHECK(ring.store(reused, first).front() == first.front());
         CHECK(live.front() == second.front());
     }
+}
+
+TEST_CASE("MoldUDP64 can recover eight datagrams with one multi-reply request", "[MoldUDP64][live]")
+{
+    const auto scenario{ itch::test::make_mold_recovery_scenario("fixtures/multi-symbol.itch", 8) };
+    const auto trial{ itch::test::run_mold_recovery_scenario(scenario, 1, itch::MoldUdp64PacketStorage::HEAP, 0, true) };
+    CHECK(trial.requests_sent == 1);
+}
+
+TEST_CASE("SPSC queue transfers and drains messages through repeated wraps", "[SPSC]")
+{
+    itch::detail::SpscQueue<std::size_t, 4> queue;
+    constexpr std::size_t messages{ 15'000 };
+    std::jthread producer{ [&] {
+        for (std::size_t index{}; index < messages; ++index) {
+            std::size_t item{ index };
+            if (!queue.push(std::move(item))) {
+                return;
+            }
+        }
+        queue.close();
+    } };
+    bool ordered{ true };
+    std::size_t count{};
+    while (const auto item = queue.pop()) {
+        ordered = (*item == count) && ordered;
+        ++count;
+    }
+    CHECK(ordered);
+    CHECK(count == messages);
+}
+
+TEST_CASE("MoldUDP64 live book publishes its recovery after applying missing orders", "[MoldUDP64][live]")
+{
+    itch::MulticastEndpoint endpoint{ "239.255.42.99", 0, "127.0.0.1" };
+    itch::MoldUdp64Receiver receiver{ endpoint, std::chrono::seconds{ 3 }, 256 * 1024 };
+    endpoint.port = receiver.port();
+    itch::MoldUdp64Sender sender{ endpoint, 0 };
+    receiver.recover_from({ "127.0.0.1", *sender.request_port() });
+    const auto session{ itch::make_mold_udp64_session("TEST") };
+    std::stop_source stop;
+    auto sending{ std::async(std::launch::async, [&] {
+        std::ifstream file{ "fixtures/add-execute.itch", std::ios::binary };
+        sender.send(file, session, { .drop_packet = 1, .stop_after_session = stop.get_token() });
+    }) };
+    std::vector<itch::MoldUdp64BookState> statuses;
+    std::vector<itch::LiveQuote> quotes;
+    auto callback_thread{ std::this_thread::get_id() };
+    const auto book{ itch::replay_mold_udp64_live(receiver, std::nullopt, session, {
+        .status = [&](const itch::MoldUdp64BookStatus status) { statuses.push_back(status.state); },
+        .quote = [&](const itch::LiveQuote& quote) { quotes.push_back(quote); callback_thread = std::this_thread::get_id(); }
+    }) };
+    stop.request_stop();
+    sending.get();
+    REQUIRE(statuses.size() == 2);
+    CHECK(statuses.front() == itch::MoldUdp64BookState::STALE);
+    CHECK(statuses.back() == itch::MoldUdp64BookState::RECOVERED);
+    REQUIRE(quotes.size() == 1);
+    CHECK(quotes.front().after_recovery);
+    CHECK(quotes.front().bid == book.best(itch::Side::BID));
+    CHECK(quotes.front().packet_to_quote > std::chrono::nanoseconds{});
+    CHECK(callback_thread != std::this_thread::get_id());
+    CHECK(receiver.multicast_stats().granted_receive_bytes > 0);
+    CHECK(receiver.recovery_socket_stats()->datagrams == 1);
+}
+
+TEST_CASE("MoldUDP64 live A/B fills a primary gap and applies duplicate packets once", "[MoldUDP64][live]")
+{
+    itch::MulticastEndpoint primary{ "239.255.42.99", 0, "127.0.0.1" };
+    itch::MulticastEndpoint backup{ "239.255.42.97", 0, "127.0.0.1" };
+    itch::MoldUdp64Receiver receiver{ primary, std::chrono::seconds{ 3 } };
+    primary.port = receiver.port();
+    backup.port = receiver.add_backup_feed(backup);
+    const auto session{ itch::make_mold_udp64_session("AB") };
+    std::ifstream a{ "fixtures/add-execute.itch", std::ios::binary };
+    std::ifstream b{ "fixtures/add-execute.itch", std::ios::binary };
+    itch::MoldUdp64Sender{ primary }.send(a, session, { .drop_packet = 1 });
+    itch::MoldUdp64Sender{ backup }.send(b, session);
+
+    const auto book{ itch::replay_mold_udp64_live(receiver, std::nullopt, session, {}) };
+    REQUIRE(book.best(itch::Side::BID));
+    CHECK(book.best(itch::Side::BID)->quantity == 70);
+    CHECK(receiver.backup_stats()->datagrams > 0);
+    CHECK(book.unknown_order_references() == 0);
+}
+
+TEST_CASE("MoldUDP64 sends periodic heartbeats with the next sequence", "[MoldUDP64][live]")
+{
+    constexpr auto upstream{ "239.255.42.98" };
+    itch::MulticastEndpoint sink{ "239.255.42.99", 0, "127.0.0.1" };
+    itch::MoldUdp64Receiver receiver{ sink };
+    sink.port = receiver.port();
+    const itch::test::MulticastRelay relay{ upstream, sink };
+    itch::MoldUdp64Sender sender{ { upstream, relay.upstream_port(), "127.0.0.1" } };
+    std::ifstream input{ "fixtures/add-execute.itch", std::ios::binary };
+    REQUIRE(input.is_open());
+    const auto session{ itch::make_mold_udp64_session("HEARTBEAT") };
+    sender.send(input, session, { .packet_delay = std::chrono::milliseconds{ 150 },
+        .heartbeat_interval = std::chrono::milliseconds{ 20 } });
+    bool heartbeat_after_data{};
+    std::uint64_t next{ 1 };
+    while (true) {
+        const auto datagram{ relay.receive() };
+        const auto packet{ itch::decode_mold_udp64_packet(datagram) };
+        REQUIRE(packet.session == session);
+        if (packet.count == itch::mold_udp64_end_of_session) {
+            CHECK(packet.sequence == next);
+            break;
+        }
+        if (packet.count == 0) {
+            heartbeat_after_data = heartbeat_after_data || (next > 1 && packet.sequence == next);
+        } else {
+            REQUIRE(packet.sequence == next);
+            next += packet.count;
+        }
+    }
+    CHECK(heartbeat_after_data);
 }

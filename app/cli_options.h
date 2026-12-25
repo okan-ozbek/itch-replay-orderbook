@@ -17,6 +17,7 @@ enum class Mode
     REPLAY,
     SYMBOL_REPLAY,
     INSPECT,
+    ALL_SYMBOLS,
     MOLD_SEND,
     MOLD_RECEIVE
 };
@@ -47,6 +48,15 @@ struct MulticastOptions
     std::optional<std::uint16_t> request_port;
     std::optional<MoldUdp64RequestServer> request_server;
     std::size_t drop_packet{};
+    int receive_buffer_bytes{ 4 * 1024 * 1024 };
+    unsigned packets_per_second{};
+    unsigned reply_packets{ 1 };
+    std::size_t request_window{ 1 };
+    bool multi_reply{};
+    bool live{};
+    unsigned burst_packets{ 1 };
+    std::chrono::milliseconds heartbeat_interval{ std::chrono::seconds{ 1 } };
+    std::optional<MulticastEndpoint> backup;
 };
 
 Mode select_mode(int argc, char* argv[]);

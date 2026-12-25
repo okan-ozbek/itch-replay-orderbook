@@ -22,8 +22,12 @@ TARGET_INCLUDE_DIRECTORIES(itch_mold_recovery_latency PRIVATE "${PROJECT_SOURCE_
 TARGET_LINK_LIBRARIES(itch_mold_recovery_latency PRIVATE itch_core)
 itch_enable_warnings(itch_mold_recovery_latency)
 
+ADD_EXECUTABLE(itch_mold_load mold_load.cpp)
+TARGET_LINK_LIBRARIES(itch_mold_load PRIVATE itch_core)
+itch_enable_warnings(itch_mold_load)
+
 IF(NOT DEFINED CMAKE_RUNTIME_OUTPUT_DIRECTORY)
-    SET_TARGET_PROPERTIES(itch_replay_bench itch_replay_latency itch_mold_recovery_latency PROPERTIES
+    SET_TARGET_PROPERTIES(itch_replay_bench itch_replay_latency itch_mold_recovery_latency itch_mold_load PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"
     )
 ENDIF()

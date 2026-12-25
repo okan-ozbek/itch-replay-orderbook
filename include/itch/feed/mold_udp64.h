@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <stop_token>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -54,6 +55,33 @@ struct MoldUdp64RequestServer
     std::uint16_t port{};
 };
 
+struct MoldUdp64SocketStats
+{
+    int requested_receive_bytes{};
+    int granted_receive_bytes{};
+    std::uint64_t datagrams{};
+    std::optional<std::uint64_t> kernel_drops;
+};
+
+enum class MoldUdp64BookState { STALE, RECOVERED, UNRECOVERABLE };
+
+struct MoldUdp64BookStatus
+{
+    MoldUdp64BookState state;
+    std::uint64_t next_expected;
+    std::uint64_t observed_through; // Exclusive sequence boundary.
+    std::chrono::steady_clock::time_point received_at{};
+};
+
+class MoldUdp64GapError : public std::runtime_error
+{
+public:
+    MoldUdp64GapError(std::uint64_t next_expected, std::uint64_t observed_through);
+
+    std::uint64_t next_expected;
+    std::uint64_t observed_through;
+};
+
 struct MoldUdp64StorageProfile
 {
     std::size_t packets_stored{};
@@ -82,6 +110,7 @@ struct MoldUdp64RecoveryOptions
     std::size_t request_window{ 1 };
     MoldUdp64PacketStorage storage{ MoldUdp64PacketStorage::HEAP };
     MoldUdp64RecoveryProfile* profile{};
+    bool multi_reply{}; // The re-request server supports the multi-datagram extension.
 };
 
 struct MoldUdp64RecoveryStats
@@ -98,24 +127,37 @@ public:
     // Port zero binds an available port. Construct the receiver before starting the sender.
     explicit MoldUdp64Receiver(
         const MulticastEndpoint& endpoint,
-        std::chrono::milliseconds timeout = std::chrono::seconds{ 10 }
+        std::chrono::milliseconds timeout = std::chrono::seconds{ 10 },
+        int receive_buffer_bytes = 4 * 1024 * 1024
     );
     ~MoldUdp64Receiver();
 
     [[nodiscard]] std::uint16_t port() const;
+    [[nodiscard]] MoldUdp64SocketStats multicast_stats() const;
+    [[nodiscard]] std::optional<MoldUdp64SocketStats> backup_stats() const;
+    [[nodiscard]] std::optional<MoldUdp64SocketStats> recovery_socket_stats() const;
+    std::uint16_t add_backup_feed(const MulticastEndpoint& endpoint);
     // Keep an optional profile alive through receive(), which resets and fills it.
     void recover_from(const MoldUdp64RequestServer& server, MoldUdp64RecoveryOptions options = {});
 
     // Consumes one complete session from sequence 1. Payload views are valid during the callback.
     MoldUdp64RecoveryStats receive(
         const std::function<void(ByteBuffer)>& visit,
-        std::optional<MoldUdp64Session> expected_session = std::nullopt
+        std::optional<MoldUdp64Session> expected_session = std::nullopt,
+        const std::function<void(MoldUdp64BookStatus)>& observe_status = {}
+    );
+
+    MoldUdp64RecoveryStats receive_timed(
+        const std::function<void(ByteBuffer, std::chrono::steady_clock::time_point)>& visit,
+        std::optional<MoldUdp64Session> expected_session = std::nullopt,
+        const std::function<void(MoldUdp64BookStatus)>& observe_status = {}
     );
 
 private:
     class Socket;
     std::unique_ptr<Socket> m_socket;
     std::chrono::milliseconds m_timeout;
+    int m_receive_buffer_bytes;
 };
 
 struct MoldUdp64SendOptions
@@ -126,6 +168,10 @@ struct MoldUdp64SendOptions
     MoldUdp64PacketStorage storage{ MoldUdp64PacketStorage::HEAP };
     MoldUdp64StorageProfile* storage_profile{}; // Written by the sender during send().
     std::size_t unanswered_request{}; // One-based request to leave unanswered for loss tests.
+    unsigned packets_per_second{}; // Zero preserves the packet-delay mode.
+    unsigned reply_packets{ 1 };
+    unsigned burst_packets{ 1 }; // Send this many back-to-back at the configured average packet rate.
+    std::chrono::milliseconds heartbeat_interval{ std::chrono::seconds{ 1 } };
 };
 
 class MoldUdp64Sender

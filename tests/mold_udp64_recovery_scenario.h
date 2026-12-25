@@ -110,7 +110,8 @@ inline MoldRecoveryScenario make_mold_recovery_scenario(
 
 inline MoldRecoveryTrial run_mold_recovery_scenario(
     const MoldRecoveryScenario& scenario, const std::size_t request_window = 1,
-    const MoldUdp64PacketStorage storage = MoldUdp64PacketStorage::HEAP, const std::size_t unanswered_request = 0
+    const MoldUdp64PacketStorage storage = MoldUdp64PacketStorage::HEAP, const std::size_t unanswered_request = 0,
+    const bool multi_reply = false
 )
 {
     std::istringstream file{ scenario.capture };
@@ -128,7 +129,7 @@ inline MoldRecoveryTrial run_mold_recovery_scenario(
     MoldUdp64StorageProfile sender_profile;
     receiver.recover_from(
         { "127.0.0.1", *sender.request_port() },
-        { .request_window = request_window, .storage = storage, .profile = &receiver_profile }
+        { .request_window = request_window, .storage = storage, .profile = &receiver_profile, .multi_reply = multi_reply }
     );
 
     std::istringstream outgoing{ scenario.capture };
@@ -139,7 +140,7 @@ inline MoldRecoveryTrial run_mold_recovery_scenario(
         const auto delay{ std::chrono::microseconds{ scenario.burst_packets + scenario.queued_packets > 32 ? 50 : 0 } };
         sender.send(outgoing, session, {
             .packet_delay = delay, .stop_after_session = stop.get_token(), .storage = storage, .storage_profile = &sender_profile,
-            .unanswered_request = unanswered_request
+            .unanswered_request = unanswered_request, .reply_packets = multi_reply ? 16u : 1u
         });
     }) };
 
@@ -218,7 +219,7 @@ inline MoldRecoveryTrial run_mold_recovery_scenario(
 
     const auto& recovery{ diagnostics.mold_recovery };
     constexpr auto capacity{ MoldUdp64Sender::packet_size_limit - mold_udp64_header_size };
-    const auto minimum_requests{ (dropped_bytes + capacity - 1) / capacity };
+    const auto minimum_requests{ multi_reply ? 1 : (dropped_bytes + capacity - 1) / capacity };
     // A re-request can also pick up the add before its multicast copy is read.
     if (recovery.requests_sent < minimum_requests || recovery.messages_recovered < dropped_messages ||
         recovery.messages_recovered > dropped_messages + reordered_messages ||

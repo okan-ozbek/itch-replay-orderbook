@@ -265,11 +265,39 @@ void replay(
 );
 
 void replay(ByteBuffer bytes, SymbolOrderbooks& books, ReplayDiagnostics* diagnostics = nullptr);
+void replay(
+    std::istream& input, SymbolOrderbooks& books, FrameReader reader = FrameReader::PER_FRAME,
+    ReplayDiagnostics* diagnostics = nullptr
+);
 
 Orderbook replay_mold_udp64(
     MoldUdp64Receiver& receiver,
     std::optional<std::string_view> symbol = std::nullopt,
     std::optional<MoldUdp64Session> session = std::nullopt,
+    ReplayDiagnostics* diagnostics = nullptr,
+    const std::function<void(MoldUdp64BookStatus)>& observe_status = {}
+);
+
+struct LiveQuote
+{
+    BestQuote bid;
+    BestQuote ask;
+    std::chrono::nanoseconds packet_to_quote;
+    bool after_recovery{};
+};
+
+struct LiveReplayObservers
+{
+    std::function<void(MoldUdp64BookStatus)> status;
+    std::function<void(const LiveQuote&)> quote;
+};
+
+// Both observer callbacks run on the consumer thread. A producer failure is rethrown after the queue drains.
+Orderbook replay_mold_udp64_live(
+    MoldUdp64Receiver& receiver,
+    std::optional<std::string_view> symbol,
+    std::optional<MoldUdp64Session> session,
+    const LiveReplayObservers& observers,
     ReplayDiagnostics* diagnostics = nullptr
 );
 

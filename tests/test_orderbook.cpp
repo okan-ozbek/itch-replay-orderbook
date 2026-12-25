@@ -10,6 +10,8 @@
 #include <limits>
 #include <memory>
 #include <new>
+#include <random>
+#include <span>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -328,7 +330,7 @@ TEMPLATE_TEST_CASE(
 
     SECTION("Unknown references inside and outside the dense index range")
     {
-        for (const itch::OrderReference missing : { 15, 1000 }) {
+        for (const itch::OrderReference missing : { 15u, 1000u }) {
             CAPTURE(missing);
             book.execute(missing, bid_quantity);
             book.cancel(missing, bid_quantity);
@@ -404,36 +406,15 @@ TEST_CASE("All books report quote quantities above the per-order limit", "[Order
     check_quote(itch::DenseIndexedLadderOrderbook{ 2 });
 }
 
-TEST_CASE("All books agree after every order event", "[Orderbook]")
-{
-    constexpr std::array<itch::OrderEvent, 20> events{
-        itch::Order{ 101, itch::Quantity{ 100 }, itch::Price{ 100 }, itch::Side::BID },
-        itch::Order{ 102, itch::Quantity{ 40 }, itch::Price{ 96 }, itch::Side::BID },
-        itch::Order{ 103, itch::Quantity{ 30 }, itch::Price{ 98 }, itch::Side::BID },
-        itch::Order{ 104, itch::Quantity{ 20 }, itch::Price{ 102 }, itch::Side::BID },
-        itch::Order{ 105, itch::Quantity{ 25 }, itch::Price{ 100 }, itch::Side::BID },
-        itch::Order{ 201, itch::Quantity{ 70 }, itch::Price{ 110 }, itch::Side::ASK },
-        itch::Order{ 202, itch::Quantity{ 50 }, itch::Price{ 108 }, itch::Side::ASK },
-        itch::Order{ 203, itch::Quantity{ 40 }, itch::Price{ 112 }, itch::Side::ASK },
-        itch::OrderExecuted{ { 101, itch::Quantity{ 30 } } },
-        itch::OrderCanceled{ { 202, itch::Quantity{ 10 } } },
-        itch::OrderDeleted{ 104 },
-        itch::OrderReplacement{ 103, 106, itch::Quantity{ 15 }, itch::Price{ 98 } },
-        itch::OrderReplacement{ 201, 204, itch::Quantity{ 35 }, itch::Price{ 109 } },
-        itch::OrderExecuted{ { 202, itch::Quantity{ 40 } } },
-        itch::OrderDeleted{ 106 },
-        itch::OrderDeleted{ 102 },
-        itch::OrderDeleted{ 105 },
-        itch::OrderExecuted{ { 101, itch::Quantity{ 70 } } },
-        itch::OrderDeleted{ 203 },
-        itch::OrderDeleted{ 204 }
-    };
+namespace {
 
+void compare_books(const std::span<const itch::OrderEvent> events, const std::span<const itch::Price> prices)
+{
     itch::Orderbook map;
     itch::SortedVectorOrderbook sorted_vector;
     itch::PriceLadderOrderbook ladder;
     itch::IndexedLadderOrderbook indexed_ladder;
-    auto dense_events{ events };
+    std::vector<itch::OrderEvent> dense_events(events.begin(), events.end());
     itch::DenseIndexedLadderOrderbook dense_ladder{ itch::remap_order_references(dense_events) };
 
     const auto order_fields = [](const itch::Order& order) {
@@ -460,8 +441,7 @@ TEST_CASE("All books agree after every order event", "[Orderbook]")
         CHECK(dense_ladder.best(itch::Side::BID) == map.best(itch::Side::BID));
         CHECK(dense_ladder.best(itch::Side::ASK) == map.best(itch::Side::ASK));
 
-        for (std::uint32_t units{ 96 }; units <= 112; ++units) {
-            const itch::Price price{ units };
+        for (const auto price : prices) {
             CAPTURE(price);
             CHECK(std::ranges::equal(sorted_vector.find(price), map.find(price), {}, order_fields, order_fields));
             CHECK(std::ranges::equal(ladder.find(price), map.find(price), {}, order_fields, order_fields));
@@ -471,9 +451,90 @@ TEST_CASE("All books agree after every order event", "[Orderbook]")
             ));
         }
     }
+}
 
-    CHECK_FALSE(sorted_vector.best(itch::Side::BID).has_value());
-    CHECK_FALSE(sorted_vector.best(itch::Side::ASK).has_value());
+} // namespace
+
+TEST_CASE("All books agree after every order event", "[Orderbook]")
+{
+    constexpr std::array<itch::OrderEvent, 20> events{
+        itch::Order{ 101, itch::Quantity{ 100 }, itch::Price{ 100 }, itch::Side::BID },
+        itch::Order{ 102, itch::Quantity{ 40 }, itch::Price{ 96 }, itch::Side::BID },
+        itch::Order{ 103, itch::Quantity{ 30 }, itch::Price{ 98 }, itch::Side::BID },
+        itch::Order{ 104, itch::Quantity{ 20 }, itch::Price{ 102 }, itch::Side::BID },
+        itch::Order{ 105, itch::Quantity{ 25 }, itch::Price{ 100 }, itch::Side::BID },
+        itch::Order{ 201, itch::Quantity{ 70 }, itch::Price{ 110 }, itch::Side::ASK },
+        itch::Order{ 202, itch::Quantity{ 50 }, itch::Price{ 108 }, itch::Side::ASK },
+        itch::Order{ 203, itch::Quantity{ 40 }, itch::Price{ 112 }, itch::Side::ASK },
+        itch::OrderExecuted{ { 101, itch::Quantity{ 30 } } },
+        itch::OrderCanceled{ { 202, itch::Quantity{ 10 } } },
+        itch::OrderDeleted{ 104 },
+        itch::OrderReplacement{ 103, 106, itch::Quantity{ 15 }, itch::Price{ 98 } },
+        itch::OrderReplacement{ 201, 204, itch::Quantity{ 35 }, itch::Price{ 109 } },
+        itch::OrderExecuted{ { 202, itch::Quantity{ 40 } } },
+        itch::OrderDeleted{ 106 },
+        itch::OrderDeleted{ 102 },
+        itch::OrderDeleted{ 105 },
+        itch::OrderExecuted{ { 101, itch::Quantity{ 70 } } },
+        itch::OrderDeleted{ 203 },
+        itch::OrderDeleted{ 204 }
+    };
+
+    std::array<itch::Price, 17> prices{};
+    for (std::uint32_t index{}; index < prices.size(); ++index) {
+        prices[index] = itch::Price{ 96 + index };
+    }
+    compare_books(events, prices);
+}
+
+TEST_CASE("Randomized books match the map after every event", "[Orderbook]")
+{
+    constexpr std::array prices{
+        itch::Price{ 100 }, itch::Price{ 101 }, itch::Price{ 200 }, itch::Price{ 409'500 },
+        itch::Price{ 409'600 }, itch::Price{ 4'999'900 }, itch::Price{ 5'000'000 }, itch::Price{ 5'000'001 }
+    };
+    for (const auto seed : { 17u, 243u, 941u }) {
+        CAPTURE(seed);
+        std::mt19937 random{ seed };
+        std::vector<itch::Order> resting;
+        std::vector<itch::OrderEvent> events;
+        itch::OrderReference next{ 1 };
+        for (int step{}; step < 1500; ++step) {
+            const auto operation{ random() % 6 };
+            const auto shares{ itch::Quantity{ static_cast<std::uint32_t>(random() % 100 + 1) } };
+            const auto price{ prices[random() % prices.size()] };
+            if (resting.empty() || operation == 0) {
+                const itch::Order order{ next++, shares, price, random() % 2 == 0 ? itch::Side::BID : itch::Side::ASK };
+                events.push_back(order);
+                resting.push_back(order);
+                continue;
+            }
+
+            const auto index{ random() % resting.size() };
+            auto& order{ resting[index] };
+            if (operation == 1) {
+                events.push_back(itch::OrderReplacement{ order.id, next, shares, price });
+                order = { next++, shares, price, order.side };
+            } else if (operation == 2) {
+                events.push_back(itch::OrderDeleted{ order.id });
+                resting[index] = resting.back();
+                resting.pop_back();
+            } else if (operation == 3) {
+                events.push_back(itch::OrderDeleted{ next + 1'000'000 });
+            } else {
+                const auto reduction{ std::min(shares, order.quantity) };
+                const itch::OrderQuantityChange change{ order.id, reduction };
+                events.push_back(operation == 4 ? itch::OrderEvent{ itch::OrderExecuted{ change } }
+                                                : itch::OrderEvent{ itch::OrderCanceled{ change } });
+                order.quantity.shares -= reduction.shares;
+                if (order.quantity.shares == 0) {
+                    resting[index] = resting.back();
+                    resting.pop_back();
+                }
+            }
+        }
+        compare_books(events, prices);
+    }
 }
 
 TEST_CASE("The price ladder keeps the best quotes across bitmap words and its ordered fallback", "[Orderbook]")

@@ -24,6 +24,7 @@ ENDIF()
 
 INCLUDE("${catch2_SOURCE_DIR}/extras/Catch.cmake")
 CONFIGURE_FILE(fixtures/multi-symbol.itch fixtures/multi-symbol.itch COPYONLY)
+CONFIGURE_FILE(fixtures/add-execute.itch fixtures/add-execute.itch COPYONLY)
 catch_discover_tests(itch_replay_tests)
 
 ADD_TEST(

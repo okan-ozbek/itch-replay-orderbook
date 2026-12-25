@@ -105,7 +105,8 @@ void print_percentiles(
         const auto rank{ (percentile * samples.size() + basis_points_per_unit - 1) / basis_points_per_unit };
         const auto ticks{ samples[static_cast<std::size_t>(rank - 1)] };
 
-        std::cout << std::format("{},{:.2f},{:.2f},{}\n", name, percentile / 100.0, ticks * tick_ns, samples.size());
+        std::cout << std::format("{},{:.2f},{:.2f},{}\n", name, static_cast<double>(percentile) / 100.0,
+            static_cast<double>(ticks) * tick_ns, samples.size());
     }
 }
 
@@ -125,7 +126,7 @@ void write_latency_results(
 
     for (auto first{ samples.cbegin() }; first != samples.cend();) {
         const auto next{ std::upper_bound(first, samples.cend(), *first) };
-        counts << std::format("{},{:.2f},{}\n", name, *first * tick_ns, next - first);
+        counts << std::format("{},{:.2f},{}\n", name, static_cast<double>(*first) * tick_ns, next - first);
         first = next;
     }
 }

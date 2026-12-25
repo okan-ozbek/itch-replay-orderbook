@@ -117,6 +117,9 @@ Mode select_mode(const int argc, char* argv[])
     if (argc > 1 && std::string_view{ argv[1] } == "--inspect") {
         return Mode::INSPECT;
     }
+    if (argc > 1 && std::string_view{ argv[1] } == "--all-symbols") {
+        return Mode::ALL_SYMBOLS;
+    }
     if (argc > 1 && std::string_view{ argv[1] } == "--mold-send") {
         return Mode::MOLD_SEND;
     }
@@ -196,10 +199,22 @@ MulticastOptions parse_multicast_options(const int argc, char* argv[], const int
     MulticastOptions options;
     options.endpoint.group = argv[group_index];
     options.endpoint.port = static_cast<std::uint16_t>(port);
+    MulticastEndpoint backup;
 
-    for (int index{ first_option }; index < argc; index += 2) {
-        const std::string_view option{ argv[index] };
-        const std::string_view value{ argv[index + 1] };
+    for (int index{ first_option }; index < argc;) {
+        const std::string_view option{ argv[index++] };
+        if (!sending && option == "--multi-reply") {
+            options.multi_reply = true;
+            continue;
+        }
+        if (!sending && option == "--live") {
+            options.live = true;
+            continue;
+        }
+        if (index == argc || std::string_view{ argv[index] }.starts_with("--")) {
+            throw std::invalid_argument{ std::format("{} requires a value", option) };
+        }
+        const std::string_view value{ argv[index++] };
 
         if (option == "--interface") {
             options.endpoint.interface_address = value;
@@ -215,6 +230,26 @@ MulticastOptions parse_multicast_options(const int argc, char* argv[], const int
             );
         } else if (sending && option == "--drop-packet") {
             options.drop_packet = static_cast<std::size_t>(parse_integer(value, option, 1, std::numeric_limits<int>::max()));
+        } else if (sending && option == "--packets-per-second") {
+            options.packets_per_second = static_cast<unsigned>(parse_integer(value, option, 1, std::numeric_limits<int>::max()));
+        } else if (sending && option == "--reply-packets") {
+            options.reply_packets = static_cast<unsigned>(parse_integer(value, option, 1, 16));
+        } else if (sending && option == "--burst-packets") {
+            options.burst_packets = static_cast<unsigned>(parse_integer(value, option, 1, std::numeric_limits<int>::max()));
+        } else if (sending && option == "--heartbeat-ms") {
+            options.heartbeat_interval = std::chrono::milliseconds{ parse_integer(value, option, 0, std::numeric_limits<int>::max()) };
+        } else if (!sending && option == "--backup-group") {
+            backup.group = value;
+        } else if (!sending && option == "--backup-port") {
+            backup.port = static_cast<std::uint16_t>(parse_integer(value, option, 1, std::numeric_limits<std::uint16_t>::max()));
+        } else if (!sending && option == "--backup-interface") {
+            backup.interface_address = value;
+        } else if (!sending && option == "--receive-buffer") {
+            options.receive_buffer_bytes = parse_integer(value, option, 1, std::numeric_limits<int>::max());
+        } else if (!sending && option == "--request-window") {
+            options.request_window = static_cast<std::size_t>(
+                parse_integer(value, option, 1, static_cast<int>(MoldUdp64RecoveryOptions::max_request_window))
+            );
         } else if (!sending && option == "--request-server") {
             const auto separator{ value.find(':') };
             if (separator == std::string_view::npos || separator == 0) {
@@ -230,6 +265,14 @@ MulticastOptions parse_multicast_options(const int argc, char* argv[], const int
             throw std::invalid_argument{ std::format("Unknown multicast option '{}'", option) };
         }
     }
+    if (!backup.group.empty()) {
+        if (backup.port == 0) {
+            backup.port = options.endpoint.port;
+        }
+        options.backup = std::move(backup);
+    } else if (backup.port != 0 || backup.interface_address != "0.0.0.0") {
+        throw std::invalid_argument{ "Backup port and interface require --backup-group" };
+    }
     return options;
 }
 
@@ -239,10 +282,13 @@ void print_usage(std::ostream& output)
         "Usage: itch_replay <itch-file> [symbol [--book {}]\n"
         "[--ladder-base-cents CENTS] [--at HH:MM[:SS]]...] [--reader block|per-frame|read-ahead]\n"
         "itch_replay --inspect <itch-file> [--reader block|per-frame|read-ahead]\n"
+        "itch_replay --all-symbols <itch-file> [--reader block|per-frame|read-ahead]\n"
         "itch_replay --mold-send <itch-file> <group> <port> [--interface IPv4] [--session NAME]\n"
-        "    [--delay-us N] [--request-port PORT] [--drop-packet N]\n"
+        "    [--delay-us N | --packets-per-second N [--burst-packets N]] [--heartbeat-ms N]\n"
+        "    [--request-port PORT] [--reply-packets N] [--drop-packet N]\n"
         "itch_replay --mold-receive <group> <port> [symbol] [--interface IPv4] [--session NAME]\n"
-        "    [--timeout-ms N] [--request-server IPv4:PORT]\n",
+        "    [--timeout-ms N] [--receive-buffer BYTES] [--request-server IPv4:PORT] [--request-window N] [--multi-reply] [--live]\n"
+        "    [--backup-group IPv4 [--backup-port PORT] [--backup-interface IPv4]]\n",
         book_names("|", "|")
     );
 }

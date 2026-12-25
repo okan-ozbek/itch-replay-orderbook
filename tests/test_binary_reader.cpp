@@ -168,7 +168,7 @@ TEST_CASE("Buffered readers preserve messages across block boundaries", "[Binary
         { std::byte{ 'F' } }
     };
 
-    for (const std::size_t block_size : { 1, 2, 4, 5, 7, 12 }) {
+    for (const std::size_t block_size : { 1u, 2u, 4u, 5u, 7u, 12u }) {
         CAPTURE(block_size);
         for (const bool read_ahead : { false, true }) {
             CAPTURE(read_ahead);

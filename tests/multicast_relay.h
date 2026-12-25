@@ -60,7 +60,7 @@ public:
     [[nodiscard]] std::vector<std::byte> receive() const
     {
         std::array<std::byte, 65'507> buffer;
-        const auto size{ recv(m_upstream.handle, reinterpret_cast<char*>(buffer.data()), static_cast<int>(buffer.size()), 0) };
+        const auto size{ recv(m_upstream.handle, reinterpret_cast<char*>(buffer.data()), static_cast<IoSize>(buffer.size()), 0) };
         if (size < 0) {
             throw_socket_error("Could not receive multicast relay datagram");
         }
@@ -70,7 +70,7 @@ public:
     void forward(const ByteBuffer datagram) const
     {
         const auto size{ sendto(
-            m_downstream.handle, reinterpret_cast<const char*>(datagram.data()), static_cast<int>(datagram.size()), 0,
+            m_downstream.handle, reinterpret_cast<const char*>(datagram.data()), static_cast<IoSize>(datagram.size()), 0,
             reinterpret_cast<const sockaddr*>(&m_destination), sizeof(m_destination)
         ) };
         if (size < 0) {
@@ -85,10 +85,12 @@ private:
 #ifdef _WIN32
     using NativeSocket = SOCKET;
     using SocketLength = int;
+    using IoSize = int;
     static constexpr auto invalid_socket{ INVALID_SOCKET };
 #else
     using NativeSocket = int;
     using SocketLength = socklen_t;
+    using IoSize = std::size_t;
     static constexpr NativeSocket invalid_socket{ -1 };
 #endif
 
