@@ -110,4 +110,44 @@ Use `--ladder-base-cents 160000` with a ladder book to place its $500 window at 
 
 Replay prints diagnostics to standard error. It counts updates that reference an order absent from the book, and reports the zero-length BinaryFILE session marker and the ITCH End of Messages event separately. A capture that ends between frames can still replay successfully. A truncated frame remains an error.
 
+## Replay over UDP multicast
+
+Start the receiver in one terminal and wait for it to print `Joined multicast group`. Run the sender in a second terminal. These commands use the loopback interface on the same machine.
+
+```sh
+./build/itch_replay --mold-receive 239.255.42.99 41064 ALPHA --interface 127.0.0.1 --session TEST --timeout-ms 30000
+./build/itch_replay --mold-send tests/fixtures/multi-symbol.itch 239.255.42.99 41064 --interface 127.0.0.1 --session TEST
+```
+
+The receiver prints `BID: 70 shares at 999900` and `ASK: empty` after the MoldUDP64 End of Session packet. Pass a symbol for captures with a Stock Directory. Omit it for an order-only, single-symbol capture. For multicast over a local network, pass the local IPv4 address of the intended network adapter on each host. The sender uses a multicast TTL of 1.
+
+The sender packs BinaryFILE frames into datagrams of up to 1,400 bytes and starts at sequence 1. Its default session name is `REPLAY`. The receiver learns the session from the first packet unless you pass `--session`. Add `--delay-us N` to pace data packets for larger captures. The receiver defaults to a 10-second receive timeout.
+
+### Recover a dropped packet
+
+Start the receiver with the sender's unicast request address and port, then run the sender. `--drop-packet 1` skips the first data datagram on multicast while retaining its messages for re-requests.
+
+```sh
+./build/itch_replay --mold-receive 239.255.42.99 41064 ALPHA --interface 127.0.0.1 --session TEST --timeout-ms 30000 --request-server 127.0.0.1:41065
+./build/itch_replay --mold-send tests/fixtures/multi-symbol.itch 239.255.42.99 41064 --interface 127.0.0.1 --session TEST --request-port 41065 --drop-packet 1
+```
+
+End of Session exposes the gap in this fixture. The receiver requests the six missing messages over unicast, then finishes with the same 70-share bid as file replay. During recovery it holds later multicast packets until earlier messages arrive. It exits with an error if the gap remains unresolved for the receive timeout. A receiver without a request server exits as soon as it sees a gap. [Nasdaq MoldUDP64 specification](https://nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/moldudp64.pdf)
+
+The sender keeps the latest 16 MiB of message blocks for retransmission and serves requests for two seconds after End of Session. The receiver buffers up to 4 MiB of out-of-order message blocks and requests any additional missing messages as it works through the gap.
+
+### Profile gap recovery
+
+On Windows Release loopback, the relay drops a consecutive burst and reverses the next two packets. Recovery is timed from gap detection until the receiver catches up. All 2,400 measured trials matched file replay for the final quotes and resting orders.
+
+![Recovery latency percentiles for one and four requests in flight with heap storage, shown for eight dropped packets and for 64 dropped packets followed by 24 queued packets.](docs/benchmarks/mold-recovery-latency.svg)
+
+With heap storage, four requests in flight cut p99 from **439.1 to 281.0 µs** after eight drops and from **2,304.2 to 947.5 µs** after 64 drops with 24 later packets queued. In the eight-drop case, median socket wait fell from 136.3 to 39.2 µs and median request count rose from eight to nine.
+
+![Median packet-storage allocations and storage time for heap and ring-backed payloads. The ring halves allocations and speeds up receiver storage, while sender storage takes longer.](docs/benchmarks/mold-recovery-storage.svg)
+
+With one request in flight in the 64-drop case, the ring halved median allocation counts in both the sender cache and receiver queue. Sender storage took 144.9 µs with the ring and 103.6 µs with heap storage. Receiver storage took 9.2 and 13.3 µs, respectively. With four requests in flight, p99 recovery was 947.5 µs with heap storage and 935.5 µs with the ring.
+
+[Build and regenerate the charts](docs/roadmap.md#compare-request-windows-and-packet-storage) · [Eight-drop CSV](docs/benchmarks/mold-recovery-8.csv) · [64-drop CSV](docs/benchmarks/mold-recovery-64-queued24.csv)
+
 [Reproduce the benchmarks](docs/roadmap.md)

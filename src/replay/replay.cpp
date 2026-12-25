@@ -16,26 +16,34 @@ void throw_unsupported_order_message(const std::byte type)
 
 namespace {
 
-template <typename Input, typename Apply>
-ReplayDiagnostics replay_frames(Input& input, Apply apply)
+template <typename Read, typename Apply>
+ReplayDiagnostics replay_messages(Read read, Apply apply)
 {
     ReplayDiagnostics diagnostics;
-    const auto visit = [&](const ByteBuffer payload) {
+    read([&](const ByteBuffer payload) {
         if (payload.front() == system_event_type) {
             detail::observe_system_event(payload, diagnostics);
         } else {
             apply(payload);
         }
-    };
-    diagnostics.session_end_marker_seen = detail::for_each_frame(input, visit) == detail::FrameTermination::SESSION_END_MARKER;
+    }, diagnostics);
     return diagnostics;
+}
+
+template <typename Input>
+auto frame_source(Input& input)
+{
+    return [&](auto visit, ReplayDiagnostics& diagnostics) {
+        diagnostics.session_end_marker_seen =
+            detail::for_each_frame(input, visit) == detail::FrameTermination::SESSION_END_MARKER;
+    };
 }
 
 template <typename Input>
 void replay_book(Input& input, Orderbook& book, ReplayDiagnostics* diagnostics)
 {
     const auto before{ book.unknown_order_references() };
-    auto observed{ replay_frames(input, [&](const ByteBuffer payload) {
+    auto observed{ replay_messages(frame_source(input), [&](const ByteBuffer payload) {
         detail::apply_order_message(payload, book);
     }) };
 
@@ -68,7 +76,7 @@ void replay(const ByteBuffer bytes, SymbolOrderbooks& books, ReplayDiagnostics* 
         return total;
     };
     const auto before{ diagnostics ? total_unknown_references() : 0 };
-    auto observed{ replay_frames(bytes, [&](const ByteBuffer payload) {
+    auto observed{ replay_messages(frame_source(bytes), [&](const ByteBuffer payload) {
         if (payload.front() == stock_directory_type) {
             const auto [locate, symbol]{ decode_stock_directory(payload) };
             const auto [entry, inserted]{
@@ -95,6 +103,35 @@ void replay(const ByteBuffer bytes, SymbolOrderbooks& books, ReplayDiagnostics* 
         observed.unknown_order_references = total_unknown_references() - before;
         *diagnostics = observed;
     }
+}
+
+Orderbook replay_mold_udp64(
+    MoldUdp64Receiver& receiver,
+    const std::optional<std::string_view> symbol,
+    const std::optional<MoldUdp64Session> session,
+    ReplayDiagnostics* diagnostics
+)
+{
+    Orderbook book;
+    const auto read = [&](auto visit, ReplayDiagnostics& observed) {
+        observed.mold_recovery = receiver.receive([&](const ByteBuffer payload) {
+            if (payload.empty()) {
+                throw std::runtime_error{ "Empty ITCH message in MoldUDP64 packet" };
+            }
+            visit(payload);
+        }, session);
+        observed.mold_end_of_session_seen = true;
+    };
+    const auto apply = [&](const ByteBuffer payload) { detail::apply_order_message(payload, book); };
+    auto observed{ symbol
+        ? detail::for_each_symbol_order_message_from(read, *symbol, apply, [](ByteBuffer) {})
+        : replay_messages(read, apply) };
+
+    if (diagnostics) {
+        observed.unknown_order_references = book.unknown_order_references();
+        *diagnostics = observed;
+    }
+    return book;
 }
 
 std::vector<OrderEvent> load_symbol_order_events(

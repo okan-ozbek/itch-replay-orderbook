@@ -55,6 +55,38 @@ python benchmarks/plot_latency.py data/itch/aapl-latency.csv data/itch/aapl-late
 
 The collector times one in eight updates across five passes while applying every event. It reports nearest-rank P50, P99, P99.9, and P99.99 from the measured samples. Dense references are precomputed before sampling. On x86-64 it uses RDTSCP and an invariant timestamp counter. The CSV includes the empty timing measurement and sample count for each percentile.
 
+## Measure MoldUDP64 gap recovery latency
+
+Use the checked-in fixture and a Release build. The default comparison uses 1, 3, and 8 consecutive drops with 200 measured trials per burst size.
+
+```sh
+cmake -S . -B build-benchmarks -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DITCH_BUILD_BENCHMARKS=ON
+cmake --build build-benchmarks --config Release --target itch_mold_recovery_latency
+./build-benchmarks/itch_mold_recovery_latency tests/fixtures/multi-symbol.itch 200 1 3 8
+```
+
+Pass the sample count first, followed by any burst sizes you want to compare. The relay starts dropping at data packet 2 and delivers the two packets after the burst in reverse order. All cases use the same order updates and vary the padding within the burst. Burst sizes are limited by the sender's replay cache.
+
+Each sample starts when the receiver detects the gap and ends when it has applied messages through the highest sequence observed during recovery. The interval covers unicast re-requests and applying the queued messages. The benchmark runs five warm-up trials per burst, rotates the order of the measured cases, and prints nearest-rank p50, p95, and p99 in microseconds.
+
+Every trial checks the final best quotes and both populated price levels against file replay. A transport or book mismatch ends the run with an error.
+
+### Compare request windows and packet storage
+
+```sh
+./build-benchmarks/itch_mold_recovery_latency tests/fixtures/multi-symbol.itch 400 8 --compare > docs/benchmarks/mold-recovery-8.csv
+./build-benchmarks/itch_mold_recovery_latency tests/fixtures/multi-symbol.itch 200 64 --queued 24 --compare > docs/benchmarks/mold-recovery-64-queued24.csv
+python -B benchmarks/plot_mold_recovery.py docs/benchmarks/mold-recovery-8.csv docs/benchmarks/mold-recovery-64-queued24.csv docs/benchmarks
+```
+
+The plot script uses the Python 3.10+ standard library and writes both README SVGs.
+
+`--compare` interleaves four configurations using one or four in-flight requests and heap or ring-backed packet storage. The four-request mode reserves non-overlapping sequence ranges and re-requests a range's remaining messages after a partial reply. `--queued` appends later packets after the reordered pair to exercise the receiver's pending storage.
+
+The CSV reports gap recovery, request preparation and send time, socket wait, and time applying the book's updates. Reply turnaround runs from the last successful send of a range to the matching unicast datagram. The turnaround metric takes percentiles over the per-trial mean of matched replies. With requests in flight together, individual turnaround intervals can overlap.
+
+The storage counters cover sender cache and receiver pending-packet insertion. They report time spent storing packets, packet counts, per-packet heap allocations, and payload bytes copied. Ring mode reserves slots before replay and retains heap fallback for larger packets or exhausted slots. Both modes retain the ordered indexes and copy retained payloads. Storage setup and the sender's shutdown wait are outside the gap timer.
+
 ## Compare the frame readers
 
 ```powershell

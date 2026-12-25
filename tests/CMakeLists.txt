@@ -12,6 +12,7 @@ ADD_EXECUTABLE(itch_replay_tests
     test_orderbook.cpp
     test_binary_reader.cpp
     test_itch_decoder.cpp
+    test_mold_udp64.cpp
 )
 
 TARGET_LINK_LIBRARIES(itch_replay_tests PRIVATE itch_core Catch2::Catch2WithMain)
@@ -22,6 +23,7 @@ IF(NOT DEFINED CMAKE_RUNTIME_OUTPUT_DIRECTORY)
 ENDIF()
 
 INCLUDE("${catch2_SOURCE_DIR}/extras/Catch.cmake")
+CONFIGURE_FILE(fixtures/multi-symbol.itch fixtures/multi-symbol.itch COPYONLY)
 catch_discover_tests(itch_replay_tests)
 
 ADD_TEST(

@@ -19,6 +19,7 @@
 #include <itch/feed/binary_reader.h>
 #include <itch/feed/decode_order_event.h>
 #include <itch/feed/itch_decoder.h>
+#include <itch/feed/mold_udp64.h>
 #include <itch/orderbook/apply_order_event.h>
 #include <itch/orderbook/indexed_orderbook.h>
 #include <itch/orderbook/order_event.h>
@@ -40,6 +41,8 @@ struct ReplayDiagnostics
     std::optional<std::size_t> unknown_order_references;
     bool session_end_marker_seen{};
     bool itch_end_of_messages_seen{};
+    bool mold_end_of_session_seen{};
+    MoldUdp64RecoveryStats mold_recovery{};
 };
 
 struct BookCheckpoint
@@ -123,13 +126,12 @@ inline bool is_displayed_order_message(const std::byte type)
     }
 }
 
-template <typename Apply, typename Observe>
-ReplayDiagnostics for_each_symbol_order_message(
-    std::istream& input,
+template <typename Read, typename Apply, typename Observe>
+ReplayDiagnostics for_each_symbol_order_message_from(
+    Read read,
     const std::string_view symbol,
     Apply apply,
-    Observe observe,
-    const FrameReader reader = FrameReader::PER_FRAME
+    Observe observe
 )
 {
     constexpr std::size_t locate_count{ std::numeric_limits<StockLocate>::max() + std::size_t{ 1 } };
@@ -138,7 +140,7 @@ ReplayDiagnostics for_each_symbol_order_message(
     std::optional<StockLocate> selected_locate{};
     ReplayDiagnostics diagnostics;
 
-    const auto termination{ for_each_frame(StreamFrameInput{ input, reader }, [&](const ByteBuffer payload) {
+    read([&](const ByteBuffer payload) {
         observe(payload);
 
         const auto type{ payload.front() };
@@ -180,14 +182,28 @@ ReplayDiagnostics for_each_symbol_order_message(
         if (selected_locate == locate) {
             apply(payload);
         }
-    }) };
+    }, diagnostics);
 
     if (!selected_locate) {
         throw std::runtime_error{ std::format("Symbol '{}' is absent from the Stock Directory", symbol) };
     }
 
-    diagnostics.session_end_marker_seen = termination == FrameTermination::SESSION_END_MARKER;
     return diagnostics;
+}
+
+template <typename Apply, typename Observe>
+ReplayDiagnostics for_each_symbol_order_message(
+    std::istream& input,
+    const std::string_view symbol,
+    Apply apply,
+    Observe observe,
+    const FrameReader reader = FrameReader::PER_FRAME
+)
+{
+    return for_each_symbol_order_message_from([&](auto visit, ReplayDiagnostics& diagnostics) {
+        diagnostics.session_end_marker_seen =
+            for_each_frame(StreamFrameInput{ input, reader }, visit) == FrameTermination::SESSION_END_MARKER;
+    }, symbol, apply, observe);
 }
 
 template <typename Apply, typename Record>
@@ -249,6 +265,13 @@ void replay(
 );
 
 void replay(ByteBuffer bytes, SymbolOrderbooks& books, ReplayDiagnostics* diagnostics = nullptr);
+
+Orderbook replay_mold_udp64(
+    MoldUdp64Receiver& receiver,
+    std::optional<std::string_view> symbol = std::nullopt,
+    std::optional<MoldUdp64Session> session = std::nullopt,
+    ReplayDiagnostics* diagnostics = nullptr
+);
 
 template <StreamingReplayBook Book = Orderbook>
 BookReplayResult<Book> replay_symbol(
