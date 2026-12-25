@@ -52,9 +52,11 @@ void print_quotes(const BestQuote& bid, const BestQuote& ask)
 void print_replay_diagnostics(const ReplayDiagnostics& diagnostics)
 {
     std::cerr << std::format(
-        "Unknown order references: {}\nBinaryFILE session end marker seen: {}\nITCH End of Messages seen: {}\n",
+        "Unknown order references: {}\n{}\nITCH End of Messages seen: {}\n",
         diagnostics.unknown_order_references ? std::to_string(*diagnostics.unknown_order_references) : "unavailable",
-        diagnostics.session_end_marker_seen ? "yes" : "no",
+        diagnostics.mold_end_of_session_seen ? "MoldUDP64 End of Session seen: yes"
+            : diagnostics.session_end_marker_seen ? "BinaryFILE session end marker seen: yes"
+            : "BinaryFILE session end marker seen: no",
         diagnostics.itch_end_of_messages_seen ? "yes" : "no"
     );
 }

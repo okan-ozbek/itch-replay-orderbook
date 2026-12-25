@@ -110,4 +110,17 @@ Use `--ladder-base-cents 160000` with a ladder book to place its $500 window at 
 
 Replay prints diagnostics to standard error. It counts updates that reference an order absent from the book, and reports the zero-length BinaryFILE session marker and the ITCH End of Messages event separately. A capture that ends between frames can still replay successfully. A truncated frame remains an error.
 
+## Replay over UDP multicast
+
+Start the receiver in one terminal and wait for it to print `Joined multicast group`. Run the sender in a second terminal. These commands use the loopback interface on the same machine.
+
+```sh
+./build/itch_replay --mold-receive 239.255.42.99 41064 ALPHA --interface 127.0.0.1 --session TEST --timeout-ms 30000
+./build/itch_replay --mold-send tests/fixtures/multi-symbol.itch 239.255.42.99 41064 --interface 127.0.0.1 --session TEST
+```
+
+The receiver prints `BID: 70 shares at 999900` and `ASK: empty` after the MoldUDP64 End of Session packet. Pass a symbol for captures with a Stock Directory. Omit it for an order-only, single-symbol capture. For multicast over a local network, pass the local IPv4 address of the intended network adapter on each host. The sender uses a multicast TTL of 1.
+
+The sender packs BinaryFILE frames into datagrams of up to 1,400 bytes and starts at sequence 1. Its default session name is `REPLAY`. The receiver learns the session from the first packet unless you pass `--session`. Add `--delay-us N` to pace data packets for larger captures. The receiver defaults to a 10-second receive timeout and exits with an error on a gap, a session mismatch, a malformed packet, or a timeout before End of Session. [Nasdaq MoldUDP64 specification](https://nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/moldudp64.pdf)
+
 [Reproduce the benchmarks](docs/roadmap.md)

@@ -7,6 +7,7 @@
 
 #include <itch/feed/binary_reader.h>
 #include <itch/feed/itch_decoder.h>
+#include <itch/feed/mold_udp64.h>
 #include <itch/orderbook/ladder_window.h>
 
 namespace itch::cli {
@@ -15,7 +16,9 @@ enum class Mode
 {
     REPLAY,
     SYMBOL_REPLAY,
-    INSPECT
+    INSPECT,
+    MOLD_SEND,
+    MOLD_RECEIVE
 };
 
 enum class BookImplementation
@@ -35,8 +38,17 @@ struct ReplayOptions
     std::optional<LadderWindow> ladder_window;
 };
 
+struct MulticastOptions
+{
+    MulticastEndpoint endpoint;
+    std::optional<MoldUdp64Session> session;
+    std::chrono::milliseconds timeout{ std::chrono::seconds{ 10 } };
+    std::chrono::microseconds packet_delay{};
+};
+
 Mode select_mode(int argc, char* argv[]);
 ReplayOptions parse_replay_options(int argc, char* argv[], int first_option, Mode mode);
+MulticastOptions parse_multicast_options(int argc, char* argv[], int first_option, Mode mode);
 void print_usage(std::ostream& output);
 
 } // namespace itch::cli
