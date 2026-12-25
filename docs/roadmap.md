@@ -57,15 +57,17 @@ The collector times one in eight updates across five passes while applying every
 
 ## Measure MoldUDP64 gap recovery latency
 
-Use the checked-in fixture and a Release build. The optional final argument sets the number of measured trials and defaults to 200.
+Use the checked-in fixture and a Release build. The default comparison uses 1, 3, and 8 consecutive drops with 200 measured trials per burst size.
 
 ```sh
 cmake -S . -B build-benchmarks -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DITCH_BUILD_BENCHMARKS=ON
 cmake --build build-benchmarks --config Release --target itch_mold_recovery_latency
-./build-benchmarks/itch_mold_recovery_latency tests/fixtures/multi-symbol.itch 200
+./build-benchmarks/itch_mold_recovery_latency tests/fixtures/multi-symbol.itch 200 1 3 8
 ```
 
-The loopback relay drops data packets 2–4 and delivers packet 6 before packet 5. Each sample starts when the receiver detects the gap and ends when it has applied messages through the highest sequence observed during recovery. The interval covers unicast re-requests and applying the queued messages. The benchmark runs five warm-up trials and prints nearest-rank p50, p95, and p99 in microseconds.
+Pass the sample count first, followed by any burst sizes you want to compare. The relay starts dropping at data packet 2 and delivers the two packets after the burst in reverse order. All cases use the same order updates and vary the padding within the burst. Burst sizes are limited by the sender's replay cache.
+
+Each sample starts when the receiver detects the gap and ends when it has applied messages through the highest sequence observed during recovery. The interval covers unicast re-requests and applying the queued messages. The benchmark runs five warm-up trials per burst, rotates the order of the measured cases, and prints nearest-rank p50, p95, and p99 in microseconds.
 
 Every trial checks the final best quotes and both populated price levels against file replay. A transport or book mismatch ends the run with an error.
 

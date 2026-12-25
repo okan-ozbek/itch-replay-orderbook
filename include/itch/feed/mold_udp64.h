@@ -97,6 +97,9 @@ struct MoldUdp64SendOptions
 class MoldUdp64Sender
 {
 public:
+    static constexpr std::size_t packet_size_limit{ 1'400 };
+    static constexpr std::size_t replay_cache_capacity{ 16 * 1024 * 1024 };
+
     // A request port of zero binds an available unicast port.
     explicit MoldUdp64Sender(const MulticastEndpoint& endpoint, std::optional<std::uint16_t> request_port = std::nullopt);
     ~MoldUdp64Sender();

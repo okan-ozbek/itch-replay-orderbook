@@ -200,6 +200,9 @@ TEST_CASE("MoldUDP64 fails replay when an advertised gap cannot be recovered", "
 
 TEST_CASE("MoldUDP64 recovers consecutive packet loss followed by reordered delivery", "[MoldUDP64][Multicast]")
 {
-    const auto capture{ itch::test::make_mold_recovery_capture("fixtures/multi-symbol.itch") };
-    CHECK(itch::test::run_mold_recovery_scenario(capture) > std::chrono::nanoseconds::zero());
+    for (const auto burst : itch::test::default_mold_recovery_bursts) {
+        CAPTURE(burst);
+        const auto scenario{ itch::test::make_mold_recovery_scenario("fixtures/multi-symbol.itch", burst) };
+        CHECK(itch::test::run_mold_recovery_scenario(scenario) > std::chrono::nanoseconds::zero());
+    }
 }

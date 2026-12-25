@@ -30,8 +30,6 @@ namespace itch {
 namespace {
 
 constexpr std::size_t udp_payload_limit{ 65'507 };
-constexpr std::size_t replay_packet_limit{ 1'400 };
-constexpr std::size_t sender_cache_limit{ 16 * 1024 * 1024 };
 constexpr std::size_t pending_packet_limit{ 4 * 1024 * 1024 };
 constexpr std::chrono::milliseconds request_interval{ 100 };
 constexpr std::chrono::milliseconds end_marker_interval{ 200 };
@@ -395,7 +393,7 @@ public:
     {
         m_packets.try_emplace(sequence, count, blocks);
         m_bytes += blocks.size();
-        while (m_bytes > sender_cache_limit) {
+        while (m_bytes > MoldUdp64Sender::replay_cache_capacity) {
             m_bytes -= m_packets.begin()->second.bytes.size();
             m_packets.erase(m_packets.begin());
         }
@@ -413,7 +411,7 @@ public:
             return;
         }
 
-        std::array<std::byte, replay_packet_limit> response;
+        std::array<std::byte, MoldUdp64Sender::packet_size_limit> response;
         std::size_t used{ mold_udp64_header_size };
         std::uint16_t count{};
         std::size_t skip{ static_cast<std::size_t>(first_offset) };
@@ -637,7 +635,7 @@ void MoldUdp64Sender::send(
         }
     };
 
-    std::array<std::byte, replay_packet_limit> buffer;
+    std::array<std::byte, packet_size_limit> buffer;
     std::uint64_t sequence{ 1 };
     std::uint16_t count{};
     std::size_t used{ mold_udp64_header_size };

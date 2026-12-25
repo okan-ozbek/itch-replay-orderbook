@@ -5,6 +5,7 @@
 
 #include <array>
 #include <chrono>
+#include <format>
 #include <fstream>
 #include <future>
 #include <initializer_list>
@@ -15,13 +16,31 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <itch/replay/replay.h>
 
 namespace itch::test {
 
-inline std::string make_mold_recovery_capture(const char* fixture_path)
+inline constexpr std::array<std::size_t, 3> default_mold_recovery_bursts{ 1, 3, 8 };
+
+struct MoldRecoveryScenario
 {
+    std::size_t burst_packets;
+    std::string capture;
+};
+
+inline MoldRecoveryScenario make_mold_recovery_scenario(const char* fixture_path, const std::size_t burst_packets)
+{
+    constexpr std::size_t packet_blocks_capacity{ MoldUdp64Sender::packet_size_limit - mold_udp64_header_size };
+    // Keep room for the packet before the gap and both reordered packets.
+    constexpr std::size_t max_burst{ MoldUdp64Sender::replay_cache_capacity / packet_blocks_capacity - 3 };
+    if (burst_packets == 0 || burst_packets > max_burst) {
+        throw std::invalid_argument{
+            std::format("Burst size must be from 1 to {} packets to fit the sender replay cache", max_burst)
+        };
+    }
+
     std::ifstream fixture{ fixture_path, std::ios::binary };
     if (!fixture) {
         throw std::runtime_error{ std::string{ "Could not open ITCH fixture " } + fixture_path };
@@ -55,7 +74,6 @@ inline std::string make_mold_recovery_capture(const char* fixture_path)
     second_execution[match_number_last_byte] = '\x4f';
 
     constexpr std::array<char, 14> system_event{ 0, 12, 'S', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'O' };
-    constexpr std::size_t packet_blocks_capacity{ 1'400 - mold_udp64_header_size };
     std::string capture;
     const auto append_packet = [&](const std::initializer_list<std::string_view> packet_frames) {
         const auto start{ capture.size() };
@@ -67,17 +85,18 @@ inline std::string make_mold_recovery_capture(const char* fixture_path)
         }
     };
     append_packet({ frames[0], frames[1], frames[2] });
-    append_packet({ frames[3] });
-    append_packet({ frames[5] });
-    append_packet({ frames[4] });
+    append_packet({ frames[3], frames[5], frames[4] });
+    for (std::size_t dropped{ 1 }; dropped < burst_packets; ++dropped) {
+        append_packet({});
+    }
     append_packet({ second_add });
     append_packet({ second_execution });
-    return capture;
+    return { burst_packets, std::move(capture) };
 }
 
-inline std::chrono::nanoseconds run_mold_recovery_scenario(const std::string& capture)
+inline std::chrono::nanoseconds run_mold_recovery_scenario(const MoldRecoveryScenario& scenario)
 {
-    std::istringstream file{ capture };
+    std::istringstream file{ scenario.capture };
     ReplayDiagnostics file_diagnostics;
     auto file_result{ replay_symbol(file, "ALPHA", {}, FrameReader::BLOCK, Orderbook{}, &file_diagnostics) };
 
@@ -90,40 +109,50 @@ inline std::chrono::nanoseconds run_mold_recovery_scenario(const std::string& ca
     MoldUdp64Sender sender{ { upstream_group, relay.upstream_port(), "127.0.0.1" }, 0 };
     receiver.recover_from({ "127.0.0.1", *sender.request_port() });
 
-    std::istringstream outgoing{ capture };
+    std::istringstream outgoing{ scenario.capture };
     const auto session{ make_mold_udp64_session("TEST") };
     std::stop_source stop;
     auto sending{ std::async(std::launch::async, [&] {
-        sender.send(outgoing, session, { .stop_after_session = stop.get_token() });
+        // Pace larger captures while the relay stages them, before recovery timing begins.
+        const auto delay{ std::chrono::microseconds{ scenario.burst_packets > 32 ? 50 : 0 } };
+        sender.send(outgoing, session, { .packet_delay = delay, .stop_after_session = stop.get_token() });
     }) };
 
     const auto heartbeat{ relay.receive() };
     if (decode_mold_udp64_packet(heartbeat).count != 0) {
         throw std::runtime_error{ "Expected the sender's opening heartbeat" };
     }
-    std::array<std::vector<std::byte>, 6> packets;
-    std::array<std::uint16_t, 6> counts{};
     std::uint64_t next_sequence{ 1 };
-    for (std::size_t index{}; index < packets.size(); ++index) {
-        packets[index] = relay.receive();
-        const auto packet{ decode_mold_udp64_packet(packets[index]) };
+    const auto receive_data = [&] {
+        auto datagram{ relay.receive() };
+        const auto packet{ decode_mold_udp64_packet(datagram) };
         if (packet.count == 0 || packet.count == mold_udp64_end_of_session || packet.sequence != next_sequence) {
-            throw std::runtime_error{ "Expected six in-order data packets upstream of the relay" };
+            throw std::runtime_error{ "Expected in-order data packets upstream of the relay" };
         }
-        counts[index] = packet.count;
         next_sequence += packet.count;
+        return datagram;
+    };
+    const auto before_gap{ receive_data() };
+    const auto first_missing{ next_sequence };
+    std::size_t dropped_bytes{};
+    for (std::size_t index{}; index < scenario.burst_packets; ++index) {
+        dropped_bytes += receive_data().size() - mold_udp64_header_size;
     }
+    const auto dropped_messages{ next_sequence - first_missing };
+    const auto add_packet{ receive_data() };
+    const auto reordered_messages{ next_sequence - first_missing - dropped_messages };
+    const auto execute_packet{ receive_data() };
     const auto end_marker{ relay.receive() };
     const auto end{ decode_mold_udp64_packet(end_marker) };
     if (end.count != mold_udp64_end_of_session || end.sequence != next_sequence) {
-        throw std::runtime_error{ "Expected End of Session after the sixth data packet" };
+        throw std::runtime_error{ "Expected End of Session after the reordered pair" };
     }
 
-    // Drop packets 2–4 and deliver packet 6 (execution) before packet 5 (add).
+    // Deliver the execution before the add it depends on.
     relay.forward(heartbeat);
-    relay.forward(packets[0]);
-    relay.forward(packets[5]);
-    relay.forward(packets[4]);
+    relay.forward(before_gap);
+    relay.forward(execute_packet);
+    relay.forward(add_packet);
     relay.forward(end_marker);
 
     ReplayDiagnostics diagnostics;
@@ -155,10 +184,12 @@ inline std::chrono::nanoseconds run_mold_recovery_scenario(const std::string& ca
     }
 
     const auto& recovery{ diagnostics.mold_recovery };
-    const auto dropped_messages{ static_cast<std::size_t>(counts[1]) + counts[2] + counts[3] };
-    // A re-request can also pick up packet 5 before its multicast copy is read.
-    if (recovery.requests_sent < 3 || recovery.messages_recovered < dropped_messages ||
-        recovery.messages_recovered > dropped_messages + counts[4] || !recovery.last_recovery_latency) {
+    constexpr auto capacity{ MoldUdp64Sender::packet_size_limit - mold_udp64_header_size };
+    const auto minimum_requests{ (dropped_bytes + capacity - 1) / capacity };
+    // A re-request can also pick up the add before its multicast copy is read.
+    if (recovery.requests_sent < minimum_requests || recovery.messages_recovered < dropped_messages ||
+        recovery.messages_recovered > dropped_messages + reordered_messages ||
+        !recovery.last_recovery_latency || recovery.last_recovery_latency->count() <= 0) {
         throw std::runtime_error{ "Expected timed unicast recovery of the dropped packets" };
     }
     return *recovery.last_recovery_latency;
