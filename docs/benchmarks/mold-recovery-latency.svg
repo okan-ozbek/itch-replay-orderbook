@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="360" viewBox="0 0 900 360" role="img" aria-labelledby="title description">
+<title id="title">MoldUDP64 recovery by request window</title>
+<desc id="description">Paired horizontal bars compare p50, p95, and p99 recovery latency for windows of one and four. The panels cover eight dropped packets and 64 dropped packets with 24 later packets queued.</desc>
+<rect width="900" height="360" rx="8" fill="#ffffff"/>
+<g font-family="Arial, system-ui, sans-serif" fill="#172337">
+<text x="32.00" y="36.00" font-size="24" text-anchor="start" font-weight="700">MoldUDP64 recovery by request window</text>
+<text x="32.00" y="61.00" font-size="13" text-anchor="start" font-weight="400">Local UDP loopback · Heap storage · Two packets reordered after each burst</text>
+<rect x="32" y="77" width="15" height="10" rx="2" fill="#6277A5"/>
+<text x="54.00" y="87.00" font-size="13" text-anchor="start" font-weight="600">1 request in flight</text>
+<rect x="216" y="77" width="15" height="10" rx="2" fill="#11776F"/>
+<text x="238.00" y="87.00" font-size="13" text-anchor="start" font-weight="600">4 requests in flight</text>
+<text x="32.00" y="116.00" font-size="16" text-anchor="start" font-weight="700">8 dropped · 400 trials per window</text>
+<path d="M 131.00 132 V 294" stroke="#DFE6EF"/>
+<text x="131.00" y="313.00" font-size="12" text-anchor="middle" font-weight="400">0</text>
+<path d="M 185.40 132 V 294" stroke="#DFE6EF"/>
+<text x="185.40" y="313.00" font-size="12" text-anchor="middle" font-weight="400">100</text>
+<path d="M 239.80 132 V 294" stroke="#DFE6EF"/>
+<text x="239.80" y="313.00" font-size="12" text-anchor="middle" font-weight="400">200</text>
+<path d="M 294.20 132 V 294" stroke="#DFE6EF"/>
+<text x="294.20" y="313.00" font-size="12" text-anchor="middle" font-weight="400">300</text>
+<path d="M 348.60 132 V 294" stroke="#DFE6EF"/>
+<text x="348.60" y="313.00" font-size="12" text-anchor="middle" font-weight="400">400</text>
+<path d="M 403.00 132 V 294" stroke="#DFE6EF"/>
+<text x="403.00" y="313.00" font-size="12" text-anchor="middle" font-weight="400">500</text>
+<text x="267.00" y="342.00" font-size="13" text-anchor="middle" font-weight="400">Recovery latency (µs)</text>
+<text x="121.00" y="163.00" font-size="13" text-anchor="end" font-weight="600">p50</text>
+<rect x="131" y="143.50" width="133.77" height="13" rx="2" fill="#6277A5"/>
+<text x="270.77" y="154.00" font-size="11" text-anchor="start" font-weight="600">245.9</text>
+<rect x="131" y="161.50" width="67.35" height="13" rx="2" fill="#11776F"/>
+<text x="204.35" y="172.00" font-size="11" text-anchor="start" font-weight="600">123.8</text>
+<text x="121.00" y="217.00" font-size="13" text-anchor="end" font-weight="600">p95</text>
+<rect x="131" y="197.50" width="189.75" height="13" rx="2" fill="#6277A5"/>
+<text x="326.75" y="208.00" font-size="11" text-anchor="start" font-weight="600">348.8</text>
+<rect x="131" y="215.50" width="107.93" height="13" rx="2" fill="#11776F"/>
+<text x="244.93" y="226.00" font-size="11" text-anchor="start" font-weight="600">198.4</text>
+<text x="121.00" y="271.00" font-size="13" text-anchor="end" font-weight="600">p99</text>
+<rect x="131" y="251.50" width="238.87" height="13" rx="2" fill="#6277A5"/>
+<text x="375.87" y="262.00" font-size="11" text-anchor="start" font-weight="600">439.1</text>
+<rect x="131" y="269.50" width="152.86" height="13" rx="2" fill="#11776F"/>
+<text x="289.86" y="280.00" font-size="11" text-anchor="start" font-weight="600">281.0</text>
+<text x="464.00" y="116.00" font-size="16" text-anchor="start" font-weight="700">64 dropped + 24 queued · 200 trials per window</text>
+<path d="M 563.00 132 V 294" stroke="#DFE6EF"/>
+<text x="563.00" y="313.00" font-size="12" text-anchor="middle" font-weight="400">0</text>
+<path d="M 617.40 132 V 294" stroke="#DFE6EF"/>
+<text x="617.40" y="313.00" font-size="12" text-anchor="middle" font-weight="400">500</text>
+<path d="M 671.80 132 V 294" stroke="#DFE6EF"/>
+<text x="671.80" y="313.00" font-size="12" text-anchor="middle" font-weight="400">1,000</text>
+<path d="M 726.20 132 V 294" stroke="#DFE6EF"/>
+<text x="726.20" y="313.00" font-size="12" text-anchor="middle" font-weight="400">1,500</text>
+<path d="M 780.60 132 V 294" stroke="#DFE6EF"/>
+<text x="780.60" y="313.00" font-size="12" text-anchor="middle" font-weight="400">2,000</text>
+<path d="M 835.00 132 V 294" stroke="#DFE6EF"/>
+<text x="835.00" y="313.00" font-size="12" text-anchor="middle" font-weight="400">2,500</text>
+<text x="699.00" y="342.00" font-size="13" text-anchor="middle" font-weight="400">Recovery latency (µs)</text>
+<text x="553.00" y="163.00" font-size="13" text-anchor="end" font-weight="600">p50</text>
+<rect x="563" y="143.50" width="157.59" height="13" rx="2" fill="#6277A5"/>
+<text x="726.59" y="154.00" font-size="11" text-anchor="start" font-weight="600">1,448.4</text>
+<rect x="563" y="161.50" width="56.87" height="13" rx="2" fill="#11776F"/>
+<text x="625.87" y="172.00" font-size="11" text-anchor="start" font-weight="600">522.7</text>
+<text x="553.00" y="217.00" font-size="13" text-anchor="end" font-weight="600">p95</text>
+<rect x="563" y="197.50" width="217.70" height="13" rx="2" fill="#6277A5"/>
+<text x="786.70" y="208.00" font-size="11" text-anchor="start" font-weight="600">2,000.9</text>
+<rect x="563" y="215.50" width="82.79" height="13" rx="2" fill="#11776F"/>
+<text x="651.79" y="226.00" font-size="11" text-anchor="start" font-weight="600">760.9</text>
+<text x="553.00" y="271.00" font-size="13" text-anchor="end" font-weight="600">p99</text>
+<rect x="563" y="251.50" width="250.70" height="13" rx="2" fill="#6277A5"/>
+<text x="819.70" y="262.00" font-size="11" text-anchor="start" font-weight="600">2,304.2</text>
+<rect x="563" y="269.50" width="103.09" height="13" rx="2" fill="#11776F"/>
+<text x="672.09" y="280.00" font-size="11" text-anchor="start" font-weight="600">947.5</text>
+</g>
+</svg>

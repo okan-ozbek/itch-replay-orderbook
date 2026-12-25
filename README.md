@@ -138,28 +138,16 @@ The sender keeps the latest 16 MiB of message blocks for retransmission and serv
 
 ### Profile gap recovery
 
-```sh
-./build-benchmarks/itch_mold_recovery_latency tests/fixtures/multi-symbol.itch 400 8 --compare
-./build-benchmarks/itch_mold_recovery_latency tests/fixtures/multi-symbol.itch 200 64 --queued 24 --compare
-```
+On Windows Release loopback, the relay drops a consecutive burst and reverses the next two packets. Recovery is timed from gap detection until the receiver catches up. All 2,400 measured trials matched file replay for the final quotes and resting orders.
 
-The loopback relay drops a consecutive burst and reverses the next two packets. Each trial checks the final best quotes and resting orders against file replay. The comparison varies the number of requests in flight and the packet storage independently.
+![Recovery latency percentiles for one and four requests in flight with heap storage, shown for eight dropped packets and for 64 dropped packets followed by 24 queued packets.](docs/benchmarks/mold-recovery-latency.svg)
 
-On Windows Release loopback, the eight-packet burst produced these results across 400 trials per configuration. All latencies are in microseconds.
+With heap storage, four requests in flight cut p99 from **439.1 to 281.0 µs** after eight drops and from **2,304.2 to 947.5 µs** after 64 drops with 24 later packets queued. In the eight-drop case, median socket wait fell from 136.3 to 39.2 µs and median request count rose from eight to nine.
 
-| Request window | Storage | p50 recovery | p95 recovery | p99 recovery |
-| ---: | --- | ---: | ---: | ---: |
-| 1 | Heap | 241.6 | 334.8 | 398.0 |
-| 4 | Heap | 121.9 | 208.5 | 246.3 |
-| 1 | Ring | 239.8 | 366.4 | 429.8 |
-| 4 | Ring | 122.1 | 205.9 | 260.1 |
+![Median packet-storage allocations and storage time for heap and ring-backed payloads. The ring halves allocations and speeds up receiver storage, while sender storage takes longer.](docs/benchmarks/mold-recovery-storage.svg)
 
-With heap storage, increasing the window from one to four cut median socket wait from 138.2 to 39.0 µs. Median request preparation and send time fell from 89.2 to 71.0 µs, while applying the recovered and queued updates took 6.6 and 5.9 µs, respectively. The median of each trial's mean reply turnaround rose from 17.4 to 28.4 µs as requests overlapped. Median request count rose from eight to nine.
+With one request in flight in the 64-drop case, the ring halved median allocation counts in both the sender cache and receiver queue. Sender storage took 144.9 µs with the ring and 103.6 µs with heap storage. Receiver storage took 9.2 and 13.3 µs, respectively. With four requests in flight, p99 recovery was 947.5 µs with heap storage and 935.5 µs with the ring.
 
-With 64 drops and 24 additional queued packets, four requests in flight cut heap-storage p99 from 2,013.3 to 861.0 µs across 200 trials per configuration. At a window of one, the ring cut median sender allocations from 182 to 91 and receiver allocations from 52 to 26. Both modes copied 124,848 sender bytes and 35,664 receiver bytes per median trial. Median receiver storage time fell from 16.6 to 9.0 µs, while sender storage time rose from 94.7 to 135.0 µs. With four requests in flight, p99 was 861.0 µs with heap storage and 858.6 µs with the ring.
-
-The normal replay commands use one request in flight and heap storage. `--compare` exercises both request windows and storage modes. Four in flight is the stronger candidate for an on-network trial. The ring trades roughly 20 MiB in packet slots across sender and receiver for fewer per-packet allocations.
-
-[Build and profile recovery](docs/roadmap.md#compare-request-windows-and-packet-storage)
+[Build and regenerate the charts](docs/roadmap.md#compare-request-windows-and-packet-storage) · [Eight-drop CSV](docs/benchmarks/mold-recovery-8.csv) · [64-drop CSV](docs/benchmarks/mold-recovery-64-queued24.csv)
 
 [Reproduce the benchmarks](docs/roadmap.md)

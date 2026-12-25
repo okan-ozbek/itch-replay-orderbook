@@ -74,9 +74,12 @@ Every trial checks the final best quotes and both populated price levels against
 ### Compare request windows and packet storage
 
 ```sh
-./build-benchmarks/itch_mold_recovery_latency tests/fixtures/multi-symbol.itch 400 8 --compare
-./build-benchmarks/itch_mold_recovery_latency tests/fixtures/multi-symbol.itch 200 64 --queued 24 --compare
+./build-benchmarks/itch_mold_recovery_latency tests/fixtures/multi-symbol.itch 400 8 --compare > docs/benchmarks/mold-recovery-8.csv
+./build-benchmarks/itch_mold_recovery_latency tests/fixtures/multi-symbol.itch 200 64 --queued 24 --compare > docs/benchmarks/mold-recovery-64-queued24.csv
+python -B benchmarks/plot_mold_recovery.py docs/benchmarks/mold-recovery-8.csv docs/benchmarks/mold-recovery-64-queued24.csv docs/benchmarks
 ```
+
+The plot script uses the Python 3.10+ standard library and writes both README SVGs.
 
 `--compare` interleaves four configurations using one or four in-flight requests and heap or ring-backed packet storage. The four-request mode reserves non-overlapping sequence ranges and re-requests a range's remaining messages after a partial reply. `--queued` appends later packets after the reordered pair to exercise the receiver's pending storage.
 
