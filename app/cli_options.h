@@ -44,6 +44,9 @@ struct MulticastOptions
     std::optional<MoldUdp64Session> session;
     std::chrono::milliseconds timeout{ std::chrono::seconds{ 10 } };
     std::chrono::microseconds packet_delay{};
+    std::optional<std::uint16_t> request_port;
+    std::optional<MoldUdp64RequestServer> request_server;
+    std::size_t drop_packet{};
 };
 
 Mode select_mode(int argc, char* argv[]);

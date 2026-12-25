@@ -4,6 +4,7 @@
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -15,11 +16,14 @@
 #include <cerrno>
 #include <format>
 #include <limits>
+#include <map>
 #include <stdexcept>
 #include <system_error>
 #include <thread>
 
 #include <itch/feed/binary_reader.h>
+
+#include "mold_udp64_wire.h"
 
 namespace itch {
 
@@ -27,6 +31,12 @@ namespace {
 
 constexpr std::size_t udp_payload_limit{ 65'507 };
 constexpr std::size_t replay_packet_limit{ 1'400 };
+constexpr std::size_t sender_cache_limit{ 16 * 1024 * 1024 };
+constexpr std::size_t pending_packet_limit{ 4 * 1024 * 1024 };
+constexpr std::chrono::milliseconds request_interval{ 100 };
+constexpr std::chrono::milliseconds end_marker_interval{ 200 };
+constexpr std::chrono::seconds end_of_session_grace{ 2 };
+using Clock = std::chrono::steady_clock;
 
 #ifdef _WIN32
 using NativeSocket = SOCKET;
@@ -48,14 +58,16 @@ public:
 };
 
 int socket_error() { return WSAGetLastError(); }
-bool receive_timed_out(const int error) { return error == WSAETIMEDOUT; }
+bool timed_out(const int error) { return error == WSAETIMEDOUT; }
+bool port_unreachable(const int error) { return error == WSAECONNRESET || error == WSAECONNREFUSED; }
 #else
 using NativeSocket = int;
 using SocketLength = socklen_t;
 constexpr NativeSocket invalid_socket{ -1 };
 
 int socket_error() { return errno; }
-bool receive_timed_out(const int error) { return error == EAGAIN || error == EWOULDBLOCK; }
+bool timed_out(const int error) { return error == EAGAIN || error == EWOULDBLOCK; }
+bool port_unreachable(const int error) { return error == ECONNREFUSED; }
 #endif
 
 [[noreturn]] void throw_socket_error(const char* operation)
@@ -97,7 +109,7 @@ public:
     void bind_to(const sockaddr_in& address) const
     {
         if (bind(m_handle, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0) {
-            throw_socket_error("Could not bind multicast receiver");
+            throw_socket_error("Could not bind UDP socket");
         }
     }
 
@@ -106,17 +118,83 @@ public:
         sockaddr_in address{};
         SocketLength length{ sizeof(address) };
         if (getsockname(m_handle, reinterpret_cast<sockaddr*>(&address), &length) != 0) {
-            throw_socket_error("Could not read multicast receiver port");
+            throw_socket_error("Could not read UDP port");
         }
         return ntohs(address.sin_port);
     }
 
-    ByteBuffer receive(const std::span<std::byte> buffer) const
+    void connect_to(const sockaddr_in& peer) const
+    {
+        if (connect(m_handle, reinterpret_cast<const sockaddr*>(&peer), sizeof(peer)) != 0) {
+            throw_socket_error("Could not connect UDP request socket");
+        }
+    }
+
+    void set_receive_timeout(const std::chrono::milliseconds timeout) const
+    {
+#ifdef _WIN32
+        const auto value{ static_cast<DWORD>(timeout.count()) };
+#else
+        const timeval value{
+            static_cast<decltype(timeval::tv_sec)>(timeout.count() / 1000),
+            static_cast<decltype(timeval::tv_usec)>(timeout.count() % 1000 * 1000)
+        };
+#endif
+        set_option(SOL_SOCKET, SO_RCVTIMEO, value, "Could not set UDP receive timeout");
+    }
+
+    // The second socket has priority when both are readable.
+    const UdpSocket* readable_until(const Clock::time_point deadline, const UdpSocket* other = nullptr) const
     {
         while (true) {
-            const auto size{ recv(m_handle, reinterpret_cast<char*>(buffer.data()), static_cast<int>(buffer.size()), 0) };
+            const auto wait{ std::chrono::ceil<std::chrono::microseconds>(std::max(deadline - Clock::now(), Clock::duration::zero())) };
+            timeval interval{
+                static_cast<decltype(timeval::tv_sec)>(wait.count() / 1'000'000),
+                static_cast<decltype(timeval::tv_usec)>(wait.count() % 1'000'000)
+            };
+            fd_set readable;
+            FD_ZERO(&readable);
+#ifndef _WIN32
+            const auto highest{ other ? std::max(m_handle, other->m_handle) : m_handle };
+            if (highest >= FD_SETSIZE) {
+                throw std::runtime_error{ "UDP socket descriptor exceeds select capacity" };
+            }
+#endif
+            FD_SET(m_handle, &readable);
+            if (other) {
+                FD_SET(other->m_handle, &readable);
+            }
+#ifdef _WIN32
+            const auto ready{ select(0, &readable, nullptr, nullptr, &interval) };
+#else
+            const auto ready{ select(highest + 1, &readable, nullptr, nullptr, &interval) };
+            if (ready < 0 && socket_error() == EINTR) {
+                continue;
+            }
+#endif
+            if (ready < 0) {
+                throw_socket_error("Could not wait for UDP datagrams");
+            }
+            if (ready == 0) {
+                return nullptr;
+            }
+            return other && FD_ISSET(other->m_handle, &readable) ? other : this;
+        }
+    }
+
+    std::optional<ByteBuffer> receive(
+        const std::span<std::byte> buffer, sockaddr_in* peer = nullptr, const bool tolerate_unreachable = false
+    ) const
+    {
+        while (true) {
+            SocketLength length{ sizeof(sockaddr_in) };
+            const auto data{ reinterpret_cast<char*>(buffer.data()) };
+            const auto capacity{ static_cast<int>(buffer.size()) };
+            const auto size{ peer
+                ? recvfrom(m_handle, data, capacity, 0, reinterpret_cast<sockaddr*>(peer), &length)
+                : recv(m_handle, data, capacity, 0) };
             if (size >= 0) {
-                return buffer.first(static_cast<std::size_t>(size));
+                return ByteBuffer{ buffer.first(static_cast<std::size_t>(size)) };
             }
 
             const auto error{ socket_error() };
@@ -125,25 +203,33 @@ public:
                 continue;
             }
 #endif
-            if (receive_timed_out(error)) {
-                throw std::runtime_error{ "Timed out waiting for a MoldUDP64 packet" };
+            if (timed_out(error) || (tolerate_unreachable && port_unreachable(error))) {
+                return std::nullopt;
             }
-            throw std::system_error{ error, std::system_category(), "Could not receive multicast datagram" };
+            throw std::system_error{ error, std::system_category(), "Could not receive UDP datagram" };
         }
     }
 
-    void send(const sockaddr_in& destination, const ByteBuffer packet) const
+    bool send(
+        const ByteBuffer packet, const sockaddr_in* destination = nullptr, const bool tolerate_unreachable = false
+    ) const
     {
-        const auto size{ sendto(
-            m_handle, reinterpret_cast<const char*>(packet.data()), static_cast<int>(packet.size()), 0,
-            reinterpret_cast<const sockaddr*>(&destination), sizeof(destination)
-        ) };
+        const auto data{ reinterpret_cast<const char*>(packet.data()) };
+        const auto length{ static_cast<int>(packet.size()) };
+        const auto size{ destination
+            ? sendto(m_handle, data, length, 0, reinterpret_cast<const sockaddr*>(destination), sizeof(*destination))
+            : ::send(m_handle, data, length, 0) };
         if (size < 0) {
-            throw_socket_error("Could not send multicast datagram");
+            const auto error{ socket_error() };
+            if (tolerate_unreachable && port_unreachable(error)) {
+                return false;
+            }
+            throw std::system_error{ error, std::system_category(), "Could not send UDP datagram" };
         }
         if (static_cast<std::size_t>(size) != packet.size()) {
-            throw std::runtime_error{ "Incomplete multicast datagram send" };
+            throw std::runtime_error{ "Incomplete UDP datagram send" };
         }
+        return true;
     }
 
 private:
@@ -187,42 +273,203 @@ void check_sequence_range(const std::uint64_t sequence, const std::uint16_t coun
     }
 }
 
-void write_big_endian(std::uint64_t value, const std::span<std::byte> bytes)
+struct MessageBlocks
 {
-    for (auto byte{ bytes.rbegin() }; byte != bytes.rend(); ++byte) {
-        *byte = static_cast<std::byte>(value & 0xff);
-        value >>= 8;
+    std::uint16_t count;
+    std::vector<std::byte> bytes;
+
+    MessageBlocks(const std::uint16_t count, const ByteBuffer blocks)
+        : count{ count }, bytes(blocks.begin(), blocks.end())
+    {}
+};
+
+class ReceiveSequence
+{
+public:
+    explicit ReceiveSequence(const std::function<void(ByteBuffer)>& visit)
+        : m_visit{ visit }
+    {}
+
+    [[nodiscard]] std::uint64_t next() const { return m_next; }
+    [[nodiscard]] bool has_gap() const { return m_next < m_high_water; }
+    [[nodiscard]] bool finished() const { return m_end == m_next; }
+    [[nodiscard]] MoldUdp64RecoveryStats stats() const { return m_stats; }
+
+    void request(const UdpSocket& socket, const MoldUdp64Session& session)
+    {
+        const auto limit{ m_pending.empty() ? m_high_water : m_pending.begin()->first };
+        const auto count{ std::min<std::uint64_t>(limit - m_next, std::numeric_limits<std::uint16_t>::max()) };
+        if (socket.send(encode_mold_udp64_request({ session, m_next, static_cast<std::uint16_t>(count) }), nullptr, true)) {
+            ++m_stats.requests_sent;
+        }
     }
-}
+
+    void ingest(const MoldUdp64Packet& packet, const bool recovered, const bool recoverable)
+    {
+        const bool end_marker{ packet.count == mold_udp64_end_of_session };
+        const std::uint16_t count{ end_marker ? std::uint16_t{} : packet.count };
+        check_sequence_range(packet.sequence, count);
+        const auto end{ packet.sequence + count };
+
+        if (end_marker && end < m_next) {
+            return;
+        }
+        if (packet.sequence > m_next && !recoverable) {
+            throw std::runtime_error{
+                std::format("MoldUDP64 sequence gap: expected {}, received {}", m_next, packet.sequence)
+            };
+        }
+        if ((m_end && end > *m_end) || (end_marker && end < m_high_water)) {
+            throw std::runtime_error{ "Inconsistent MoldUDP64 End of Session sequence" };
+        }
+        m_high_water = std::max(m_high_water, end);
+
+        if (end_marker) {
+            m_end = end;
+        }
+        if (count == 0 || end <= m_next) {
+            return;
+        }
+        if (packet.sequence > m_next) {
+            if (packet.message_blocks.size() <= pending_packet_limit - m_pending_bytes) {
+                const auto [entry, inserted]{ m_pending.try_emplace(packet.sequence, count, packet.message_blocks) };
+                if (inserted) {
+                    m_pending_bytes += entry->second.bytes.size();
+                }
+            }
+            return;
+        }
+
+        const auto before{ m_next };
+        apply(packet.sequence, end, packet.message_blocks);
+        if (recovered) {
+            m_stats.messages_recovered += static_cast<std::size_t>(m_next - before);
+        }
+        while (!m_pending.empty() && m_pending.begin()->first <= m_next) {
+            const auto& [sequence, blocks]{ *m_pending.begin() };
+            apply(sequence, sequence + blocks.count, blocks.bytes);
+            m_pending_bytes -= blocks.bytes.size();
+            m_pending.erase(m_pending.begin());
+        }
+    }
+
+private:
+    void apply(const std::uint64_t first, const std::uint64_t end, const ByteBuffer blocks)
+    {
+        if (end <= m_next) {
+            return;
+        }
+        std::size_t offset{};
+        for (auto sequence{ first }; sequence < end; ++sequence) {
+            const auto payload{ read_frame(blocks, offset) };
+            if (sequence >= m_next) {
+                m_visit(payload);
+            }
+        }
+        m_next = end;
+    }
+
+    const std::function<void(ByteBuffer)>& m_visit;
+    std::uint64_t m_next{ 1 };
+    std::uint64_t m_high_water{ 1 };
+    std::optional<std::uint64_t> m_end;
+    std::map<std::uint64_t, MessageBlocks> m_pending;
+    std::size_t m_pending_bytes{};
+    MoldUdp64RecoveryStats m_stats;
+};
+
+class ReplayCache
+{
+public:
+    void remember(const std::uint64_t sequence, const std::uint16_t count, const ByteBuffer blocks)
+    {
+        m_packets.try_emplace(sequence, count, blocks);
+        m_bytes += blocks.size();
+        while (m_bytes > sender_cache_limit) {
+            m_bytes -= m_packets.begin()->second.bytes.size();
+            m_packets.erase(m_packets.begin());
+        }
+    }
+
+    void reply(const MoldUdp64Request& request, const UdpSocket& socket, const sockaddr_in& peer) const
+    {
+        auto entry{ m_packets.upper_bound(request.sequence) };
+        if (entry == m_packets.begin()) {
+            return;
+        }
+        --entry;
+        const auto first_offset{ request.sequence - entry->first };
+        if (first_offset >= entry->second.count) {
+            return;
+        }
+
+        std::array<std::byte, replay_packet_limit> response;
+        std::size_t used{ mold_udp64_header_size };
+        std::uint16_t count{};
+        std::size_t skip{ static_cast<std::size_t>(first_offset) };
+        for (; entry != m_packets.end() && count < request.count; ++entry) {
+            const ByteBuffer blocks{ entry->second.bytes };
+            std::size_t offset{};
+            for (; skip > 0; --skip) {
+                read_frame(blocks, offset);
+            }
+            while (offset < blocks.size() && count < request.count) {
+                const auto start{ offset };
+                read_frame(blocks, offset);
+                const auto block_size{ offset - start };
+                if (block_size > response.size() - used) {
+                    offset = start;
+                    break;
+                }
+                std::ranges::copy(blocks.subspan(start, block_size), response.begin() + used);
+                used += block_size;
+                ++count;
+            }
+            if (offset < blocks.size() || count == request.count || used + detail::length_prefix_size > response.size()) {
+                break;
+            }
+        }
+        detail::write_mold_udp64_header(std::span{ response }.first<mold_udp64_header_size>(), request.session, request.sequence, count);
+        socket.send(ByteBuffer{ response }.first(used), &peer, true);
+    }
+
+private:
+    std::map<std::uint64_t, MessageBlocks> m_packets;
+    std::size_t m_bytes{};
+};
 
 } // namespace
 
-class MoldUdp64Receiver::Socket : public UdpSocket {};
+class MoldUdp64Receiver::Socket : public UdpSocket
+{
+public:
+    in_addr interface_address{};
+    std::optional<UdpSocket> requests;
+};
 
-MoldUdp64Receiver::MoldUdp64Receiver(const MulticastEndpoint& endpoint, const std::chrono::milliseconds timeout)
+MoldUdp64Receiver::MoldUdp64Receiver(
+    const MulticastEndpoint& endpoint, const std::chrono::milliseconds timeout
+)
     : m_socket{ std::make_unique<Socket>() }
+    , m_timeout{ timeout }
 {
     if (timeout.count() <= 0 || timeout.count() > std::numeric_limits<int>::max()) {
         throw std::invalid_argument{ "MoldUDP64 receive timeout is out of range" };
     }
 
     const ip_mreq membership{ parse_multicast_group(endpoint.group), parse_ipv4(endpoint.interface_address) };
+    m_socket->interface_address = membership.imr_interface;
     m_socket->set_option(SOL_SOCKET, SO_REUSEADDR, 1, "Could not enable multicast port reuse");
 #ifdef _WIN32
     // Winsock controls reception of local multicast on the receiver socket.
     m_socket->set_option(IPPROTO_IP, IP_MULTICAST_LOOP, DWORD{ 1 }, "Could not enable multicast loopback");
-    const auto socket_wait{ static_cast<DWORD>(timeout.count()) };
     const auto bind_address{ make_address(in_addr{}, endpoint.port) };
 #else
-    const timeval socket_wait{
-        static_cast<decltype(timeval::tv_sec)>(timeout.count() / 1000),
-        static_cast<decltype(timeval::tv_usec)>(timeout.count() % 1000 * 1000)
-    };
     const auto bind_address{ make_address(membership.imr_multiaddr, endpoint.port) };
 #endif
-    m_socket->set_option(SOL_SOCKET, SO_RCVTIMEO, socket_wait, "Could not set multicast receive timeout");
     m_socket->bind_to(bind_address);
     m_socket->set_option(IPPROTO_IP, IP_ADD_MEMBERSHIP, membership, "Could not join IPv4 multicast group");
+    m_socket->set_receive_timeout(timeout);
 }
 
 MoldUdp64Receiver::~MoldUdp64Receiver() = default;
@@ -232,83 +479,153 @@ std::uint16_t MoldUdp64Receiver::port() const
     return m_socket->port();
 }
 
-void MoldUdp64Receiver::receive(
+void MoldUdp64Receiver::recover_from(const MoldUdp64RequestServer& server)
+{
+    const auto address{ parse_ipv4(server.address) };
+    const auto host{ ntohl(address.s_addr) };
+    if (host == 0 || host >= 0xe0000000 || server.port == 0) {
+        throw std::invalid_argument{ "MoldUDP64 request server requires a unicast IPv4 address and a nonzero port" };
+    }
+
+    auto& requests{ m_socket->requests.emplace() };
+    try {
+        requests.bind_to(make_address(m_socket->interface_address, 0));
+        requests.connect_to(make_address(address, server.port));
+    }
+    catch (...) {
+        m_socket->requests.reset();
+        throw;
+    }
+}
+
+MoldUdp64RecoveryStats MoldUdp64Receiver::receive(
     const std::function<void(ByteBuffer)>& visit,
     std::optional<MoldUdp64Session> expected_session
 )
 {
     std::array<std::byte, udp_payload_limit> buffer;
-    std::uint64_t next_sequence{ 1 };
+    const auto* requests{ m_socket->requests ? &*m_socket->requests : nullptr };
+    ReceiveSequence sequence{ visit };
+    auto deadline{ Clock::now() + m_timeout };
+    auto retry_at{ Clock::time_point::min() };
 
-    while (true) {
-        const auto packet{ decode_mold_udp64_packet(m_socket->receive(buffer)) };
+    while (!sequence.finished()) {
+        const auto now{ Clock::now() };
+        const bool recovering{ sequence.has_gap() };
+        if (now >= deadline) {
+            if (recovering) {
+                throw std::runtime_error{ std::format("Timed out recovering MoldUDP64 sequence {}", sequence.next()) };
+            }
+            throw std::runtime_error{ "Timed out waiting for a MoldUDP64 packet" };
+        }
+        if (recovering && now >= retry_at) {
+            sequence.request(*requests, *expected_session);
+            retry_at = now + request_interval;
+        }
+        const auto* ready{ requests
+            ? m_socket->readable_until(recovering ? std::min(deadline, retry_at) : deadline, requests)
+            : m_socket.get() };
+        if (!ready) {
+            continue;
+        }
+        const bool recovered{ ready == requests };
+        const auto datagram{ ready->receive(buffer, nullptr, recovered) };
+        if (!datagram) {
+            if (!requests) {
+                throw std::runtime_error{ "Timed out waiting for a MoldUDP64 packet" };
+            }
+            continue;
+        }
+        const auto packet{ decode_mold_udp64_packet(*datagram) };
+        if (packet.sequence == 0) {
+            throw std::runtime_error{ "Invalid zero MoldUDP64 sequence" };
+        }
         if (!expected_session) {
             expected_session = packet.session;
         }
         if (*expected_session != packet.session) {
             throw std::runtime_error{ "Unexpected MoldUDP64 session" };
         }
-        if (packet.sequence > next_sequence) {
-            throw std::runtime_error{
-                std::format("MoldUDP64 sequence gap: expected {}, received {}", next_sequence, packet.sequence)
-            };
+        const auto before{ sequence.next() };
+        sequence.ingest(packet, recovered, requests != nullptr);
+        if (!recovering || sequence.next() != before) {
+            deadline = Clock::now() + m_timeout;
+            retry_at = Clock::time_point::min();
         }
-
-        if (packet.count == mold_udp64_end_of_session && packet.sequence == next_sequence) {
-            return;
-        }
-        if (packet.count == 0 || packet.count == mold_udp64_end_of_session) {
-            continue;
-        }
-
-        check_sequence_range(packet.sequence, packet.count);
-        const auto end_sequence{ packet.sequence + packet.count };
-        if (end_sequence <= next_sequence) {
-            continue;
-        }
-
-        std::size_t offset{};
-        for (auto sequence{ packet.sequence }; sequence < end_sequence; ++sequence) {
-            const auto payload{ read_frame(packet.message_blocks, offset) };
-            if (sequence >= next_sequence) {
-                visit(payload);
-            }
-        }
-        next_sequence = end_sequence;
     }
+    return sequence.stats();
 }
 
-void send_mold_udp64(
-    std::istream& input,
-    const MulticastEndpoint& endpoint,
-    const MoldUdp64Session& session,
-    const std::chrono::microseconds packet_delay
-)
+class MoldUdp64Sender::Sockets
 {
-    if (endpoint.port == 0 || packet_delay.count() < 0) {
-        throw std::invalid_argument{ "MoldUDP64 sender requires a nonzero port and a nonnegative packet delay" };
-    }
+public:
+    UdpSocket multicast;
+    sockaddr_in destination{};
+    std::optional<UdpSocket> requests;
+};
 
-    const UdpSocket socket;
-    const auto destination{ make_address(parse_multicast_group(endpoint.group), endpoint.port) };
-    socket.set_option(IPPROTO_IP, IP_MULTICAST_IF, parse_ipv4(endpoint.interface_address), "Could not set multicast interface");
+MoldUdp64Sender::MoldUdp64Sender(const MulticastEndpoint& endpoint, const std::optional<std::uint16_t> request_port)
+    : m_sockets{ std::make_unique<Sockets>() }
+{
+    if (endpoint.port == 0) {
+        throw std::invalid_argument{ "MoldUDP64 sender requires a nonzero multicast port" };
+    }
+    const auto interface_address{ parse_ipv4(endpoint.interface_address) };
+    m_sockets->destination = make_address(parse_multicast_group(endpoint.group), endpoint.port);
+    auto& socket{ m_sockets->multicast };
+    socket.set_option(IPPROTO_IP, IP_MULTICAST_IF, interface_address, "Could not set multicast interface");
 #ifdef _WIN32
     socket.set_option(IPPROTO_IP, IP_MULTICAST_TTL, DWORD{ 1 }, "Could not set multicast TTL");
 #else
     socket.set_option(IPPROTO_IP, IP_MULTICAST_TTL, static_cast<unsigned char>(1), "Could not set multicast TTL");
     socket.set_option(IPPROTO_IP, IP_MULTICAST_LOOP, static_cast<unsigned char>(1), "Could not enable multicast loopback");
 #endif
+    if (request_port) {
+        m_sockets->requests.emplace().bind_to(make_address(interface_address, *request_port));
+    }
+}
+
+MoldUdp64Sender::~MoldUdp64Sender() = default;
+
+std::optional<std::uint16_t> MoldUdp64Sender::request_port() const
+{
+    return m_sockets->requests ? std::optional{ m_sockets->requests->port() } : std::nullopt;
+}
+
+void MoldUdp64Sender::send(
+    std::istream& input, const MoldUdp64Session& session, const MoldUdp64SendOptions options
+)
+{
+    if (options.packet_delay.count() < 0) {
+        throw std::invalid_argument{ "MoldUDP64 sender requires a nonnegative packet delay" };
+    }
+
+    ReplayCache cache;
+    const auto* requests{ m_sockets->requests ? &*m_sockets->requests : nullptr };
+    std::array<std::byte, udp_payload_limit> request_buffer;
+    const auto serve_request = [&] {
+        sockaddr_in peer{};
+        const auto datagram{ requests->receive(request_buffer, &peer, true) };
+        const auto request{ datagram ? decode_mold_udp64_request(*datagram) : std::nullopt };
+        if (request && request->session == session) {
+            cache.reply(*request, *requests, peer);
+        }
+    };
+    const auto serve_until = [&](const Clock::time_point deadline) {
+        while (Clock::now() < deadline && requests->readable_until(deadline)) {
+            serve_request();
+        }
+    };
 
     std::array<std::byte, replay_packet_limit> buffer;
-    std::ranges::copy(session, buffer.begin());
     std::uint64_t sequence{ 1 };
     std::uint16_t count{};
     std::size_t used{ mold_udp64_header_size };
+    std::size_t data_packets{};
 
     const auto send_packet = [&](const std::uint16_t message_count) {
-        write_big_endian(sequence, std::span{ buffer }.subspan(10, 8));
-        write_big_endian(message_count, std::span{ buffer }.subspan(18, 2));
-        socket.send(destination, ByteBuffer{ buffer }.first(used));
+        detail::write_mold_udp64_header(std::span{ buffer }.first<mold_udp64_header_size>(), session, sequence, message_count);
+        m_sockets->multicast.send(ByteBuffer{ buffer }.first(used), &m_sockets->destination);
     };
 
     const auto flush = [&] {
@@ -316,12 +633,23 @@ void send_mold_udp64(
             return;
         }
         check_sequence_range(sequence, count);
-        send_packet(count);
+        if (requests) {
+            cache.remember(sequence, count, ByteBuffer{ buffer }.subspan(mold_udp64_header_size, used - mold_udp64_header_size));
+        }
+        if (++data_packets != options.drop_packet) {
+            send_packet(count);
+        }
         sequence += count;
         count = 0;
         used = mold_udp64_header_size;
-        if (packet_delay.count() > 0) {
-            std::this_thread::sleep_for(packet_delay);
+        if (requests) {
+            if (options.packet_delay.count() > 0) {
+                serve_until(Clock::now() + options.packet_delay);
+            } else if (requests->readable_until(Clock::now())) {
+                serve_request();
+            }
+        } else if (options.packet_delay.count() > 0) {
+            std::this_thread::sleep_for(options.packet_delay);
         }
     };
 
@@ -334,13 +662,34 @@ void send_mold_udp64(
         if (block_size > buffer.size() - used) {
             flush();
         }
-        write_big_endian(payload.size(), std::span{ buffer }.subspan(used, detail::length_prefix_size));
+        detail::write_big_endian(payload.size(), std::span{ buffer }.subspan(used, detail::length_prefix_size));
         std::ranges::copy(payload, buffer.begin() + used + detail::length_prefix_size);
         used += block_size;
         ++count;
     });
     flush();
+    if (options.drop_packet > data_packets) {
+        throw std::runtime_error{ "Requested data packet to drop is beyond the end of the capture" };
+    }
     send_packet(mold_udp64_end_of_session);
+    if (requests) {
+        // A loss at the tail may only become visible when the receiver sees End of Session.
+        const auto deadline{ Clock::now() + end_of_session_grace };
+        while (Clock::now() < deadline) {
+            serve_until(std::min(deadline, Clock::now() + end_marker_interval));
+            if (Clock::now() < deadline) {
+                send_packet(mold_udp64_end_of_session);
+            }
+        }
+    }
+}
+
+void send_mold_udp64(
+    std::istream& input, const MulticastEndpoint& endpoint, const MoldUdp64Session& session,
+    const std::chrono::microseconds packet_delay
+)
+{
+    MoldUdp64Sender{ endpoint }.send(input, session, { packet_delay });
 }
 
 } // namespace itch

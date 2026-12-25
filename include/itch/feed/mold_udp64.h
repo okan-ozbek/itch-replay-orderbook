@@ -65,12 +65,12 @@ public:
     // Port zero binds an available port. Construct the receiver before starting the sender.
     explicit MoldUdp64Receiver(
         const MulticastEndpoint& endpoint,
-        std::chrono::milliseconds timeout = std::chrono::seconds{ 10 },
-        std::optional<MoldUdp64RequestServer> request_server = std::nullopt
+        std::chrono::milliseconds timeout = std::chrono::seconds{ 10 }
     );
     ~MoldUdp64Receiver();
 
     [[nodiscard]] std::uint16_t port() const;
+    void recover_from(const MoldUdp64RequestServer& server);
 
     // Consumes one complete session from sequence 1. Payload views are valid during the callback.
     MoldUdp64RecoveryStats receive(

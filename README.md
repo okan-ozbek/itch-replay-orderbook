@@ -121,6 +121,19 @@ Start the receiver in one terminal and wait for it to print `Joined multicast gr
 
 The receiver prints `BID: 70 shares at 999900` and `ASK: empty` after the MoldUDP64 End of Session packet. Pass a symbol for captures with a Stock Directory. Omit it for an order-only, single-symbol capture. For multicast over a local network, pass the local IPv4 address of the intended network adapter on each host. The sender uses a multicast TTL of 1.
 
-The sender packs BinaryFILE frames into datagrams of up to 1,400 bytes and starts at sequence 1. Its default session name is `REPLAY`. The receiver learns the session from the first packet unless you pass `--session`. Add `--delay-us N` to pace data packets for larger captures. The receiver defaults to a 10-second receive timeout and exits with an error on a gap, a session mismatch, a malformed packet, or a timeout before End of Session. [Nasdaq MoldUDP64 specification](https://nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/moldudp64.pdf)
+The sender packs BinaryFILE frames into datagrams of up to 1,400 bytes and starts at sequence 1. Its default session name is `REPLAY`. The receiver learns the session from the first packet unless you pass `--session`. Add `--delay-us N` to pace data packets for larger captures. The receiver defaults to a 10-second receive timeout.
+
+### Recover a dropped packet
+
+Start the receiver with the sender's unicast request address and port, then run the sender. `--drop-packet 1` skips the first data datagram on multicast while retaining its messages for re-requests.
+
+```sh
+./build/itch_replay --mold-receive 239.255.42.99 41064 ALPHA --interface 127.0.0.1 --session TEST --timeout-ms 30000 --request-server 127.0.0.1:41065
+./build/itch_replay --mold-send tests/fixtures/multi-symbol.itch 239.255.42.99 41064 --interface 127.0.0.1 --session TEST --request-port 41065 --drop-packet 1
+```
+
+End of Session exposes the gap in this fixture. The receiver requests the six missing messages over unicast, then finishes with the same 70-share bid as file replay. During recovery it holds later multicast packets until earlier messages arrive. It exits with an error if the gap remains unresolved for the receive timeout. A receiver without a request server exits as soon as it sees a gap. [Nasdaq MoldUDP64 specification](https://nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/moldudp64.pdf)
+
+The sender keeps the latest 16 MiB of message blocks for retransmission and serves requests for two seconds after End of Session. The receiver buffers up to 4 MiB of out-of-order message blocks and requests any additional missing messages as it works through the gap.
 
 [Reproduce the benchmarks](docs/roadmap.md)

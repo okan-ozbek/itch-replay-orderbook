@@ -114,7 +114,7 @@ Orderbook replay_mold_udp64(
 {
     Orderbook book;
     const auto read = [&](auto visit, ReplayDiagnostics& observed) {
-        receiver.receive([&](const ByteBuffer payload) {
+        observed.mold_recovery = receiver.receive([&](const ByteBuffer payload) {
             if (payload.empty()) {
                 throw std::runtime_error{ "Empty ITCH message in MoldUDP64 packet" };
             }

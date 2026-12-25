@@ -42,6 +42,7 @@ struct ReplayDiagnostics
     bool session_end_marker_seen{};
     bool itch_end_of_messages_seen{};
     bool mold_end_of_session_seen{};
+    MoldUdp64RecoveryStats mold_recovery{};
 };
 
 struct BookCheckpoint

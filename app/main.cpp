@@ -48,11 +48,15 @@ int run_multicast(const int argc, char* argv[], const itch::cli::Mode mode)
         if (sending) {
             auto input{ open_input(argv[2]) };
             const auto session{ options.session.value_or(itch::make_mold_udp64_session("REPLAY")) };
-            itch::send_mold_udp64(input, options.endpoint, session, options.packet_delay);
+            itch::MoldUdp64Sender sender{ options.endpoint, options.request_port };
+            sender.send(input, session, { options.packet_delay, options.drop_packet });
             return EXIT_SUCCESS;
         }
 
         itch::MoldUdp64Receiver receiver{ options.endpoint, options.timeout };
+        if (options.request_server) {
+            receiver.recover_from(*options.request_server);
+        }
         std::cerr << std::format("Joined multicast group {}:{}\n", options.endpoint.group, receiver.port());
         const auto symbol{ has_symbol ? std::optional<std::string_view>{ argv[4] } : std::nullopt };
         itch::ReplayDiagnostics diagnostics;

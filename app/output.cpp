@@ -59,6 +59,12 @@ void print_replay_diagnostics(const ReplayDiagnostics& diagnostics)
             : "BinaryFILE session end marker seen: no",
         diagnostics.itch_end_of_messages_seen ? "yes" : "no"
     );
+    if (diagnostics.mold_recovery.requests_sent != 0) {
+        std::cerr << std::format(
+            "MoldUDP64 recovery requests: {}\nMoldUDP64 messages recovered: {}\n",
+            diagnostics.mold_recovery.requests_sent, diagnostics.mold_recovery.messages_recovered
+        );
+    }
 }
 
 void print_symbol_replay(
