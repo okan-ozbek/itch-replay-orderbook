@@ -314,10 +314,15 @@ public:
         if (end_marker && end < m_next) {
             return;
         }
-        if (packet.sequence > m_next && !recoverable) {
-            throw std::runtime_error{
-                std::format("MoldUDP64 sequence gap: expected {}, received {}", m_next, packet.sequence)
-            };
+        if (packet.sequence > m_next) {
+            if (!recoverable) {
+                throw std::runtime_error{
+                    std::format("MoldUDP64 sequence gap: expected {}, received {}", m_next, packet.sequence)
+                };
+            }
+            if (!has_gap()) {
+                m_gap_started = Clock::now();
+            }
         }
         if ((m_end && end > *m_end) || (end_marker && end < m_high_water)) {
             throw std::runtime_error{ "Inconsistent MoldUDP64 End of Session sequence" };
@@ -351,6 +356,10 @@ public:
             m_pending_bytes -= blocks.bytes.size();
             m_pending.erase(m_pending.begin());
         }
+        if (m_gap_started && !has_gap()) {
+            m_stats.last_recovery_latency = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - *m_gap_started);
+            m_gap_started.reset();
+        }
     }
 
 private:
@@ -375,6 +384,7 @@ private:
     std::optional<std::uint64_t> m_end;
     std::map<std::uint64_t, MessageBlocks> m_pending;
     std::size_t m_pending_bytes{};
+    std::optional<Clock::time_point> m_gap_started;
     MoldUdp64RecoveryStats m_stats;
 };
 
@@ -611,9 +621,19 @@ void MoldUdp64Sender::send(
             cache.reply(*request, *requests, peer);
         }
     };
-    const auto serve_until = [&](const Clock::time_point deadline) {
-        while (Clock::now() < deadline && requests->readable_until(deadline)) {
-            serve_request();
+    const auto serve_until = [&](const Clock::time_point deadline, const std::stop_token& stop = {}) {
+        while (!stop.stop_requested()) {
+            const auto now{ Clock::now() };
+            if (now >= deadline) {
+                return;
+            }
+            // Readability still wakes the socket immediately when a request arrives.
+            const auto wake{ stop.stop_possible()
+                ? std::min(deadline, now + std::chrono::milliseconds{ 10 })
+                : deadline };
+            if (requests->readable_until(wake)) {
+                serve_request();
+            }
         }
     };
 
@@ -675,9 +695,10 @@ void MoldUdp64Sender::send(
     if (requests) {
         // A loss at the tail may only become visible when the receiver sees End of Session.
         const auto deadline{ Clock::now() + end_of_session_grace };
-        while (Clock::now() < deadline) {
-            serve_until(std::min(deadline, Clock::now() + end_marker_interval));
-            if (Clock::now() < deadline) {
+        const auto serving = [&] { return !options.stop_after_session.stop_requested() && Clock::now() < deadline; };
+        while (serving()) {
+            serve_until(std::min(deadline, Clock::now() + end_marker_interval), options.stop_after_session);
+            if (serving()) {
                 send_packet(mold_udp64_end_of_session);
             }
         }

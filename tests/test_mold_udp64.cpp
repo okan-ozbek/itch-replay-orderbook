@@ -1,15 +1,12 @@
-#include "multicast_relay.h"
+#include "mold_udp64_recovery_scenario.h"
 
 #include <array>
 #include <chrono>
 #include <fstream>
 #include <future>
-#include <initializer_list>
 #include <iterator>
-#include <span>
 #include <sstream>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -123,6 +120,7 @@ TEST_CASE("Multicast replay matches file replay across MoldUDP64 packets", "[Mol
     CHECK(diagnostics.itch_end_of_messages_seen);
     CHECK(diagnostics.mold_end_of_session_seen);
     CHECK_FALSE(diagnostics.session_end_marker_seen);
+    CHECK_FALSE(diagnostics.mold_recovery.last_recovery_latency);
 }
 
 TEST_CASE("MoldUDP64 recovers a dropped packet and matches file replay", "[MoldUDP64][Multicast]")
@@ -202,111 +200,6 @@ TEST_CASE("MoldUDP64 fails replay when an advertised gap cannot be recovered", "
 
 TEST_CASE("MoldUDP64 recovers consecutive packet loss followed by reordered delivery", "[MoldUDP64][Multicast]")
 {
-    std::ifstream fixture{ "fixtures/multi-symbol.itch", std::ios::binary };
-    REQUIRE(fixture.is_open());
-    const std::string fixture_bytes{ std::istreambuf_iterator<char>{ fixture }, std::istreambuf_iterator<char>{} };
-    const auto bytes{ std::as_bytes(std::span{ fixture_bytes }) };
-    std::array<std::string_view, 6> frames;
-    std::size_t offset{};
-    for (auto& frame : frames) {
-        const auto start{ offset };
-        itch::read_frame(bytes, offset);
-        frame = std::string_view{ fixture_bytes }.substr(start, offset - start);
-    }
-    REQUIRE(offset == fixture_bytes.size());
-
-    // Give the reordered add and execution their own order reference and price level.
-    constexpr std::size_t order_reference_last_byte{ 2 + 11 + 7 };
-    constexpr std::size_t match_number_last_byte{ 2 + 23 + 7 };
-    std::string second_add{ frames[3] };
-    std::string second_execution{ frames[5] };
-    second_add[order_reference_last_byte] = second_execution[order_reference_last_byte] = '\x67';
-    second_add.back() = static_cast<char>(0xdb); // 999899
-    second_execution[match_number_last_byte] = '\x4f';
-
-    constexpr std::array<char, 14> system_event{ 0, 12, 'S', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'O' };
-    constexpr std::size_t packet_blocks_capacity{ 1'400 - itch::mold_udp64_header_size };
-    std::string capture;
-    const auto append_packet = [&](const std::initializer_list<std::string_view> packet_frames) {
-        const auto start{ capture.size() };
-        for (const auto frame : packet_frames) {
-            capture.append(frame);
-        }
-        while (capture.size() - start + system_event.size() <= packet_blocks_capacity) {
-            capture.append(system_event.data(), system_event.size());
-        }
-    };
-    append_packet({ frames[0], frames[1], frames[2] });
-    append_packet({ frames[3] });
-    append_packet({ frames[5] });
-    append_packet({ frames[4] });
-    append_packet({ second_add });
-    append_packet({ second_execution });
-
-    std::istringstream file{ capture };
-    itch::ReplayDiagnostics file_diagnostics;
-    auto file_result{ itch::replay_symbol(file, "ALPHA", {}, itch::FrameReader::BLOCK, itch::Orderbook{}, &file_diagnostics) };
-
-    itch::MulticastEndpoint downstream{ "239.255.42.99", 0, "127.0.0.1" };
-    itch::MoldUdp64Receiver receiver{ downstream, std::chrono::seconds{ 3 } };
-    downstream.port = receiver.port();
-
-    constexpr auto upstream_group{ "239.255.42.98" };
-    const itch::test::MulticastRelay relay{ upstream_group, downstream };
-    itch::MoldUdp64Sender sender{ { upstream_group, relay.upstream_port(), "127.0.0.1" }, 0 };
-    receiver.recover_from({ "127.0.0.1", *sender.request_port() });
-
-    std::istringstream outgoing{ capture };
-    const auto session{ itch::make_mold_udp64_session("TEST") };
-    auto sending{ std::async(std::launch::async, [&] { sender.send(outgoing, session); }) };
-
-    const auto heartbeat{ relay.receive() };
-    REQUIRE(itch::decode_mold_udp64_packet(heartbeat).count == 0);
-    std::array<std::vector<std::byte>, 6> packets;
-    std::array<std::uint16_t, 6> counts{};
-    std::uint64_t next_sequence{ 1 };
-    for (std::size_t index{}; index < packets.size(); ++index) {
-        packets[index] = relay.receive();
-        const auto packet{ itch::decode_mold_udp64_packet(packets[index]) };
-        REQUIRE(packet.count > 0);
-        REQUIRE(packet.count < itch::mold_udp64_end_of_session);
-        REQUIRE(packet.sequence == next_sequence);
-        counts[index] = packet.count;
-        next_sequence += packet.count;
-    }
-    const auto end_marker{ relay.receive() };
-    const auto end{ itch::decode_mold_udp64_packet(end_marker) };
-    REQUIRE(end.count == itch::mold_udp64_end_of_session);
-    REQUIRE(end.sequence == next_sequence);
-
-    // Drop packets 2–4 and deliver packet 6 (execution) before packet 5 (add).
-    relay.forward(heartbeat);
-    relay.forward(packets[0]);
-    relay.forward(packets[5]);
-    relay.forward(packets[4]);
-    relay.forward(end_marker);
-
-    itch::ReplayDiagnostics diagnostics;
-    auto actual{ itch::replay_mold_udp64(receiver, "ALPHA", session, &diagnostics) };
-    sending.get();
-    CHECK(actual.best(itch::Side::BID) == file_result.book.best(itch::Side::BID));
-    CHECK(actual.best(itch::Side::ASK) == file_result.book.best(itch::Side::ASK));
-    for (const auto price : { itch::Price{ 999900 }, itch::Price{ 999899 } }) {
-        CAPTURE(price.units);
-        const auto expected_orders{ file_result.book.find(price) };
-        const auto actual_orders{ actual.find(price) };
-        REQUIRE(expected_orders.size() == 1);
-        REQUIRE(actual_orders.size() == expected_orders.size());
-        CHECK(actual_orders.front().id == expected_orders.front().id);
-        CHECK(actual_orders.front().quantity == expected_orders.front().quantity);
-        CHECK(actual_orders.front().price == expected_orders.front().price);
-        CHECK(actual_orders.front().side == expected_orders.front().side);
-    }
-    CHECK(diagnostics.unknown_order_references == file_diagnostics.unknown_order_references);
-    CHECK(diagnostics.mold_end_of_session_seen);
-    CHECK(diagnostics.mold_recovery.requests_sent >= 3);
-    const auto dropped_messages{ static_cast<std::size_t>(counts[1]) + counts[2] + counts[3] };
-    CHECK(diagnostics.mold_recovery.messages_recovered >= dropped_messages);
-    // A re-request can also pick up packet 5 before its multicast copy is read.
-    CHECK(diagnostics.mold_recovery.messages_recovered <= dropped_messages + counts[4]);
+    const auto capture{ itch::test::make_mold_recovery_capture("fixtures/multi-symbol.itch") };
+    CHECK(itch::test::run_mold_recovery_scenario(capture) > std::chrono::nanoseconds::zero());
 }

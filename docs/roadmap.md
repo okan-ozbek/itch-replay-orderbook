@@ -55,6 +55,20 @@ python benchmarks/plot_latency.py data/itch/aapl-latency.csv data/itch/aapl-late
 
 The collector times one in eight updates across five passes while applying every event. It reports nearest-rank P50, P99, P99.9, and P99.99 from the measured samples. Dense references are precomputed before sampling. On x86-64 it uses RDTSCP and an invariant timestamp counter. The CSV includes the empty timing measurement and sample count for each percentile.
 
+## Measure MoldUDP64 gap recovery latency
+
+Use the checked-in fixture and a Release build. The optional final argument sets the number of measured trials and defaults to 200.
+
+```sh
+cmake -S . -B build-benchmarks -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DITCH_BUILD_BENCHMARKS=ON
+cmake --build build-benchmarks --config Release --target itch_mold_recovery_latency
+./build-benchmarks/itch_mold_recovery_latency tests/fixtures/multi-symbol.itch 200
+```
+
+The loopback relay drops data packets 2–4 and delivers packet 6 before packet 5. Each sample starts when the receiver detects the gap and ends when it has applied messages through the highest sequence observed during recovery. The interval covers unicast re-requests and applying the queued messages. The benchmark runs five warm-up trials and prints nearest-rank p50, p95, and p99 in microseconds.
+
+Every trial checks the final best quotes and both populated price levels against file replay. A transport or book mismatch ends the run with an error.
+
 ## Compare the frame readers
 
 ```powershell

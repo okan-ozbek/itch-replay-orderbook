@@ -13,9 +13,11 @@
 #endif
 
 #include <array>
+#include <cerrno>
+#include <stdexcept>
+#include <system_error>
 #include <vector>
 
-#include <catch2/catch_test_macros.hpp>
 #include <itch/feed/mold_udp64.h>
 
 namespace itch::test {
@@ -37,7 +39,9 @@ public:
 #else
         const timeval timeout{ 3, 0 };
 #endif
-        REQUIRE(bind(m_upstream.handle, reinterpret_cast<const sockaddr*>(&bound), sizeof(bound)) == 0);
+        if (bind(m_upstream.handle, reinterpret_cast<const sockaddr*>(&bound), sizeof(bound)) != 0) {
+            throw_socket_error("Could not bind multicast relay");
+        }
         set_option(m_upstream, IPPROTO_IP, IP_ADD_MEMBERSHIP, membership);
         set_option(m_upstream, SOL_SOCKET, SO_RCVTIMEO, timeout);
         set_option(m_downstream, IPPROTO_IP, IP_MULTICAST_IF, loopback);
@@ -47,7 +51,9 @@ public:
     {
         sockaddr_in bound{};
         SocketLength length{ sizeof(bound) };
-        REQUIRE(getsockname(m_upstream.handle, reinterpret_cast<sockaddr*>(&bound), &length) == 0);
+        if (getsockname(m_upstream.handle, reinterpret_cast<sockaddr*>(&bound), &length) != 0) {
+            throw_socket_error("Could not read multicast relay port");
+        }
         return ntohs(bound.sin_port);
     }
 
@@ -55,7 +61,9 @@ public:
     {
         std::array<std::byte, 65'507> buffer;
         const auto size{ recv(m_upstream.handle, reinterpret_cast<char*>(buffer.data()), static_cast<int>(buffer.size()), 0) };
-        REQUIRE(size > 0);
+        if (size < 0) {
+            throw_socket_error("Could not receive multicast relay datagram");
+        }
         return { buffer.begin(), buffer.begin() + size };
     }
 
@@ -65,8 +73,12 @@ public:
             m_downstream.handle, reinterpret_cast<const char*>(datagram.data()), static_cast<int>(datagram.size()), 0,
             reinterpret_cast<const sockaddr*>(&m_destination), sizeof(m_destination)
         ) };
-        REQUIRE(size >= 0);
-        REQUIRE(static_cast<std::size_t>(size) == datagram.size());
+        if (size < 0) {
+            throw_socket_error("Could not forward multicast relay datagram");
+        }
+        if (static_cast<std::size_t>(size) != datagram.size()) {
+            throw std::runtime_error{ "Incomplete multicast relay datagram send" };
+        }
     }
 
 private:
@@ -84,7 +96,12 @@ private:
     {
         NativeSocket handle{ socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP) };
 
-        Socket() { REQUIRE(handle != invalid_socket); }
+        Socket()
+        {
+            if (handle == invalid_socket) {
+                throw_socket_error("Could not open multicast relay socket");
+            }
+        }
         ~Socket()
         {
 #ifdef _WIN32
@@ -103,14 +120,28 @@ private:
         sockaddr_in result{};
         result.sin_family = AF_INET;
         result.sin_port = htons(port);
-        REQUIRE(inet_pton(AF_INET, ip, &result.sin_addr) == 1);
+        if (inet_pton(AF_INET, ip, &result.sin_addr) != 1) {
+            throw std::invalid_argument{ "Invalid multicast relay IPv4 address" };
+        }
         return result;
     }
 
     template <typename Value>
     static void set_option(const Socket& socket, const int level, const int name, const Value& value)
     {
-        REQUIRE(setsockopt(socket.handle, level, name, reinterpret_cast<const char*>(&value), sizeof(value)) == 0);
+        if (setsockopt(socket.handle, level, name, reinterpret_cast<const char*>(&value), sizeof(value)) != 0) {
+            throw_socket_error("Could not set multicast relay socket option");
+        }
+    }
+
+    [[noreturn]] static void throw_socket_error(const char* operation)
+    {
+#ifdef _WIN32
+        const auto error{ WSAGetLastError() };
+#else
+        const auto error{ errno };
+#endif
+        throw std::system_error{ error, std::system_category(), operation };
     }
 
     Socket m_upstream;

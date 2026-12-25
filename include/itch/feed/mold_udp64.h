@@ -8,6 +8,7 @@
 #include <iosfwd>
 #include <memory>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 
@@ -57,6 +58,8 @@ struct MoldUdp64RecoveryStats
 {
     std::size_t requests_sent{};
     std::size_t messages_recovered{};
+    // From detecting a gap until all messages through the highest observed sequence are applied.
+    std::optional<std::chrono::nanoseconds> last_recovery_latency{};
 };
 
 class MoldUdp64Receiver
@@ -88,6 +91,7 @@ struct MoldUdp64SendOptions
 {
     std::chrono::microseconds packet_delay{};
     std::size_t drop_packet{}; // One-based data packet number. Zero sends every packet.
+    std::stop_token stop_after_session{}; // Ends the post-session re-request window early.
 };
 
 class MoldUdp64Sender
